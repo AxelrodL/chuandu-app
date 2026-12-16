@@ -817,12 +817,19 @@ function renderSearch() {
 // preceded and followed by many different characters (accessor variety), so fragments such as
 // 判力 (always after 既) or 有認為應從 (always the same template) are dropped.
 const STOP = new Set('的了是在和與与及或之其而也以為为於于則则者所即此但等這这那個个又就都並并被將将對对從从把讓让若因故乃亦且乎矣焉哉兮曰云'.split(''));
-const INNER_STOP = /[的了是]/;
+const INNER_STOP = /[的了是甲乙丙丁戊]|如何/;
+const EDGE_STOP = /^[條依應得有可甲乙丙丁戊]|[第條應內依予中認得甲乙丙丁戊]$/;   // 條之規定、得提起、民事訴訟法第、法院依、起訴請求乙
+const ALNUM = /[A-Za-z0-9]/;
 const HAN = /[㐀-鿿豈-﫿]+/g;
 const rand = n => Math.floor(Math.random() * n);
 function shuffle(a) { for (let j = a.length - 1; j > 0; j--) { const r = rand(j + 1); [a[j], a[r]] = [a[r], a[j]]; } return a; }
 const fullText = p => (p.h ? p.h + '\n' : '') + p.x;
-function grams(text, fn) { for (const run of text.match(HAN) || []) for (let L = 2; L <= 6; L++) for (let a = 0; a + L <= run.length; a++) fn(run.substr(a, L), run[a - 1] || '^', run[a + L] || '$'); }
+function grams(text, fn) {
+  for (const m of text.matchAll(HAN)) {
+    const run = m[0], glued = ALNUM.test(text[m.index - 1] || '');   // A地所有權: 地 belongs to "A地"
+    for (let L = 2; L <= 6; L++) for (let a = glued ? 1 : 0; a + L <= run.length; a++) fn(run.substr(a, L), run[a - 1] || '^', run[a + L] || '$');
+  }
+}
 function termTable(b, u) {
   const scope = u.e - u.s >= 60 ? u : { key: b.id + '*', s: 0, e: b.posts.length };
   let T = S.terms.get(scope.key); if (T) return T;
@@ -833,26 +840,37 @@ function termTable(b, u) {
     grams(fullText(p), (g, l, r) => {
       let e = st.get(g); if (!e) st.set(g, e = { df: 0, l: '', r: '' });
       if (!seen.has(g)) { seen.add(g); e.df++; }
-      if (e.l.length < 4 && !e.l.includes(l)) e.l += l;
-      if (e.r.length < 4 && !e.r.includes(r)) e.r += r;
+      if (e.l.length < 6 && !e.l.includes(l)) e.l += l;
+      if (e.r.length < 6 && !e.r.includes(r)) e.r += r;
     });
   }
-  const minDf = docs < 60 ? 2 : 3, minAV = docs < 60 ? 2 : 3, maxDf = Math.max(minDf + 1, docs * 0.7);
+  const minDf = docs < 60 ? 2 : 3, minAV = docs < 60 ? 2 : docs < 300 ? 3 : 5, maxDf = Math.max(minDf + 1, docs * 0.7);
+  // a gram that nearly always sits inside one longer gram is a fragment of it (事訴訟法 ⊂ 民事訴訟法)
+  const dom = new Set();
+  // (only when the extra character is a real one: 訴訟標的之 must not swallow 訴訟標的)
+  for (const [g, e] of st) {
+    if (g.length < 3 || e.df < minDf) continue;
+    // left extension: 第三人 absorbs 三人; right extension: 民事訴訟法第 must not absorb 民事訴訟法
+    for (const [sub, extra, bad] of [[g.slice(1), g[0], /[依應得有甲乙丙丁戊]/], [g.slice(0, -1), g[g.length - 1], /[第條應內依予中甲乙丙丁戊]/]])
+      if (!STOP.has(extra) && !bad.test(extra) && e.df >= st.get(sub).df * 0.8) dom.add(sub);
+  }
   const good = new Map(), byLen = {};
   for (const [g, e] of st) {
-    if (e.df < minDf || e.df > maxDf || e.l.length < minAV || e.r.length < minAV) continue;
+    if (e.df < minDf || e.df > maxDf || e.l.length < minAV || e.r.length < minAV || dom.has(g)) continue;
+    if (/^[一二三四五六七八九十第]+$/.test(e.l)) continue;   // 審法院: only ever after 一/二/三
     const m = g.replace(/標的|目的/g, '物');   // 的 in these is part of the word (訴訟標的)
-    if (STOP.has(m[0]) || STOP.has(m[m.length - 1]) || INNER_STOP.test(m)) continue;
+    if (STOP.has(m[0]) || STOP.has(m[m.length - 1]) || INNER_STOP.test(m) || EDGE_STOP.test(m)) continue;
     good.set(g, e.df); (byLen[g.length] ||= []).push(g);
   }
   for (const L in byLen) byLen[L].sort((x, y) => good.get(y) - good.get(x));
-  T = { good, byLen }; S.terms.set(scope.key, T); return T;
+  T = { good, byLen, docs }; S.terms.set(scope.key, T); return T;
 }
 // numbers with a unit (第277條、30日、3年) make good questions in study books
-const NUM_Q = /([0-9０-９]{1,4})(個月|條|条|日|年|月|項|项|款|元|人|次|週|天|倍|歲|岁|萬|%|％)/g;
+const NUM_Q = /(?<![0-9０-９,，.．])([0-9０-９]{1,4})(個月|條|条|日|年|月|項|项|款|元|人|次|週|天|倍|歲|岁|萬|%|％)/g;
 function numQuiz(full) {
   const ms = [...full.matchAll(NUM_Q)]; if (!ms.length) return null;
   const m = ms[rand(ms.length)], n = +m[1].replace(/[０-９]/g, c => c.charCodeAt(0) - 0xFF10);
+  if (!n) return null;
   const alt = new Set();
   for (const d of shuffle([1, 2, 3, 5, 10, -1, -2, -3, -5, -10])) { const v = n + d; if (v > 0) alt.add(v); if (alt.size === 3) break; }
   if (alt.size < 3) return null;
@@ -864,7 +882,8 @@ function makeQuiz(b, i) {
   if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
   const T = termTable(b, unitOf(b, i)), c = new Map();
   grams(full, g => { if (T.good.has(g)) c.set(g, T.good.get(g)); });
-  const ranked = [...c.keys()].map(g => [g, Math.min(g.length, 5) * Math.log2(1 + c.get(g)) * (0.6 + Math.random() * 0.8)]).sort((x, y) => y[1] - x[1]);
+  const common = T.docs * 0.12;   // the book's own subject (民事訴訟法) is in every other post: too easy
+  const ranked = [...c.keys()].map(g => [g, Math.min(g.length, 5) * Math.log2(1 + c.get(g)) * (c.get(g) > common ? 0.25 : 1) * (g.length < 3 ? 0.4 : 1) * (0.6 + Math.random() * 0.8)]).sort((x, y) => y[1] - x[1]);
   for (const [g] of ranked.slice(0, 5)) {
     const pool = shuffle((T.byLen[g.length] || []).slice(0, 120));
     if (pool.length < 12) for (const L of [g.length - 1, g.length + 1]) pool.push(...shuffle((T.byLen[L] || []).slice(0, 60)));
