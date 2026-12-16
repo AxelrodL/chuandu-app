@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>串讀：像滑動態一樣讀書</title>
+<meta name="claude:search" content="串讀是一個把電子書變成社群貼文流的閱讀器。匯入 EPUB、TXT 或文字版 PDF 後，書會在瀏覽器內被切成一則則短貼文，可以像滑動態一樣隨機推薦、順序閱讀、按讚、收藏與寫筆記，並從讀過的段落出投票式填空題複習。深色、單欄的動態牆介面，附目錄、搜尋與閱讀進度。">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f2f2" media="(prefers-color-scheme: light)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="串讀">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700&text=%E4%B8%B2%E8%AE%80&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --bg:#0a0a0a; --panel:#141414; --raise:#1c1c1c; --line:#262626; --line2:#333;
+  --fg:#f3f5f7; --fg2:#c9cdd1; --mute:#7c7f84; --accent:#ff3040; --hl:#f5c84c;
+  --sans:"Inter",-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei","Hiragino Sans",sans-serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:light){
+  :root{--bg:#f2f2f2;--panel:#fff;--raise:#f6f6f6;--line:#e6e6e6;--line2:#d6d6d6;--fg:#0b0b0b;--fg2:#33363a;--mute:#80848a;--hl:#ffe08a;color-scheme:light}
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,textarea{font:inherit;color:inherit}
+.ic{display:inline-flex;align-items:center;justify-content:center}
+.ic svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;height:58px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 16px}
+.brand{font-family:"Noto Serif TC",serif;font-weight:700;font-size:22px;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
+.brand i{font-style:normal;font-family:var(--sans);font-size:12px;font-weight:500;color:var(--mute);letter-spacing:0}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;padding:18px 12px 16px;font-size:15px;font-weight:600;color:var(--mute);white-space:nowrap}
+.tab[aria-selected=true]{color:var(--fg)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:2px;background:var(--fg)}
+.topr{justify-self:end;display:flex;gap:6px}
+.iconbtn{width:38px;height:38px;border-radius:50%;color:var(--fg2)}
+.iconbtn:hover{background:var(--raise)}
+
+/* column */
+.col{max-width:640px;margin:0 auto 80px;background:var(--panel);border:1px solid var(--line);border-radius:28px;min-height:calc(100vh - 70px);overflow:clip}
+.composer{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.me{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;background:linear-gradient(140deg,#f7d27a,#e0824f);color:#2a1606}
+.me svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.composer input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:15px;color:var(--fg)}
+.composer input::placeholder{color:var(--mute)}
+.pill{border:1px solid var(--line2);border-radius:12px;padding:8px 14px;font-size:14px;font-weight:600;white-space:nowrap}
+.pill:hover{background:var(--raise)}
+.pill.solid{background:var(--fg);color:var(--panel);border-color:var(--fg)}
+.note-line{padding:10px 20px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.note-line button{color:var(--fg);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+
+/* post */
+.post{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.post.seq{border-bottom:0;padding-bottom:4px}
+.rail{display:flex;flex-direction:column;align-items:center;grid-row:span 2}
+.av{position:relative;width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.av.big{width:52px;height:52px;font-size:15px}
+.av .plus{position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:var(--fg);color:var(--panel);display:grid;place-items:center;border:2px solid var(--panel);font-size:11px;line-height:1}
+.rail .ln{flex:1;width:2px;min-height:12px;margin:6px 0;background:var(--line2);border-radius:2px}
+.rail .mini{width:16px;height:16px;border-radius:50%;background:var(--c);opacity:.85;margin-bottom:4px}
+.meta{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:14.5px;line-height:1.3}
+.meta b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.meta b.bk{flex:0 1 auto;max-width:38%}
+.meta .chev{color:var(--mute);flex:none}
+.meta .ch{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 0;font-size:13.5px}
+.meta .dots{margin-left:auto;flex:none;color:var(--mute);width:28px;height:22px;border-radius:8px;align-self:center}
+.meta .dots:hover{background:var(--raise);color:var(--fg)}
+.idx{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;flex:none}
+.text{margin:6px 0 2px;font-size:15.5px;line-height:1.72;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;color:var(--fg)}
+.text strong.hd{display:block;font-size:16.5px;margin-bottom:4px}
+.text mark{background:var(--hl);color:#111;border-radius:3px;padding:0 1px}
+.acts{display:flex;align-items:center;gap:2px;margin:6px 0 0 -8px}
+.act{width:36px;height:36px;border-radius:50%;color:var(--fg2)}
+.act:hover{background:var(--raise)}
+.act.on.like{color:var(--accent)}
+.act.on.like svg{fill:var(--accent);stroke:var(--accent)}
+.act.on.mark svg,.act.on.note svg{fill:currentColor}
+.act.on.note svg{fill:color-mix(in srgb,currentColor 30%,transparent)}
+.orig{margin-left:auto;font-size:13px;color:var(--mute);padding:6px 4px}
+.orig:hover{color:var(--fg)}
+.thr{grid-column:2;justify-self:start;font-size:13.5px;color:var(--mute);padding:4px 0 4px}
+.thr:hover{color:var(--fg)}
+/* quiz (Threads-style poll) */
+.tag{flex:none;align-self:center;font-size:11.5px;font-weight:600;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 60%,transparent);border-radius:6px;padding:0 6px;line-height:18px}
+.qlead{font-size:13px;color:var(--mute);margin-top:3px}
+.blank{display:inline-block;min-width:calc(var(--n) * 1em + .8em);border-bottom:2px solid var(--fg2);margin:0 3px;line-height:1.25;text-align:center;color:transparent;font-weight:600;white-space:nowrap}
+.blank.filled{color:var(--fg);border-color:#3fb37f}
+.quiz.miss .blank.filled{border-color:var(--accent)}
+.poll{display:flex;flex-direction:column;gap:8px;margin:12px 0 2px}
+.opt{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;text-align:left;font-size:15px;font-weight:500}
+.opt:hover{background:var(--raise)}
+.opt i{position:absolute;left:0;top:0;bottom:0;width:0;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.opt span,.opt em{position:relative}
+.opt span{flex:1;min-width:0;word-break:break-word}
+.opt em{font-style:normal;font-size:13px;font-weight:600;flex:none}
+.quiz.done .opt{cursor:default}
+.quiz.done .opt:hover{background:none}
+.opt.right{border-color:#3fb37f}
+.opt.right i{width:100%;background:color-mix(in srgb,#3fb37f 20%,transparent)}
+.opt.right em{color:#3fb37f}
+.opt.wrong i{width:100%;background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.opt.wrong em{color:var(--accent)}
+.quiz.done .opt:not(.right):not(.wrong){color:var(--mute)}
+.qfoot{font-size:13px;color:var(--mute);padding:6px 0 4px}
+.quiz.done{border-bottom:0;padding-bottom:4px}
+.mynote{margin:4px 0 6px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--raise);border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;color:var(--fg2);white-space:pre-wrap}
+
+/* seq head */
+.seqhead{position:sticky;top:58px;z-index:10;background:var(--panel);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px}
+.seqhead .tt{flex:1;min-width:0}
+.seqhead .tt b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seqhead .tt span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.bar{height:3px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--fg);border-radius:3px}
+.earlier{display:block;width:100%;padding:14px;font-size:14px;color:var(--mute);border-bottom:1px solid var(--line)}
+.earlier:hover{color:var(--fg)}
+.end{padding:28px 20px 40px;text-align:center;color:var(--mute);font-size:14px}
+.end .pill{margin-top:12px;color:var(--fg)}
+
+/* shelf */
+.sec-h{display:flex;align-items:center;gap:10px;padding:18px 20px 8px}
+.sec-h h2{margin:0;font-size:20px;font-weight:700;flex:1;min-width:0;line-height:1.25}
+.sec-h small{display:block;font-size:12.5px;color:var(--mute);font-weight:500;margin-top:2px}
+.unit{display:flex;align-items:center;gap:14px;padding:12px 20px;width:100%;text-align:left}
+.unit:hover{background:var(--raise)}
+.unit .tt{flex:1;min-width:0}
+.unit .tt b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unit .tt span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.group{border-bottom:1px solid var(--line);padding-bottom:8px}
+.chips{display:flex;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line);overflow-x:auto}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:6px 14px;font-size:13.5px;font-weight:600;color:var(--fg2);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--fg);color:var(--panel);border-color:var(--fg)}
+.empty{padding:56px 28px;text-align:center;color:var(--mute);font-size:15px;line-height:1.7}
+.empty b{display:block;color:var(--fg);font-size:18px;margin-bottom:6px}
+.empty .pill{margin-top:16px;color:var(--fg)}
+.small{font-size:12.5px;color:var(--mute)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;transition:opacity .16s}
+.scrim.open{opacity:1}
+.sheet{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,.45);overscroll-behavior:contain}
+.sheet-h{position:sticky;top:0;z-index:2;background:var(--panel);display:flex;align-items:flex-start;gap:12px;padding:22px 22px 10px}
+.sheet-h h3{margin:0;flex:1;font-size:20px;line-height:1.35;font-weight:700}
+.sheet-b{padding:4px 22px 22px}
+.drop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:38px 16px;border:1.5px dashed var(--line2);border-radius:18px;background:var(--bg);cursor:pointer;text-align:center}
+.drop:hover,.drop.over{border-color:var(--fg2)}
+.drop svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.drop b{font-size:16px}
+.drop span{font-size:12.5px;color:var(--mute)}
+.hint{font-size:14px;color:var(--fg2);line-height:1.65;margin:16px 0 6px}
+.lock{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;color:var(--mute);margin:18px 0 0}
+.lock svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2}
+.st{display:flex;gap:10px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.st b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.st span{color:var(--mute);font-size:13px;white-space:nowrap}
+.st.err span{color:var(--accent)}
+.st.ok span{color:#3fb37f}
+.toc a,.toc button{display:flex;justify-content:space-between;gap:16px;width:100%;text-align:left;padding:14px 12px;border-top:1px solid var(--line);font-size:15px}
+.toc button:hover{background:var(--raise)}
+.toc button span:last-child{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.toc button.cur{background:var(--raise)}
+.sheet .meta-l{font-size:14px;color:var(--mute);margin:0 0 14px}
+.row-end{display:flex;justify-content:flex-end;gap:8px;margin:0 0 16px}
+textarea.note{width:100%;min-height:130px;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.6;outline:0}
+textarea.note:focus{border-color:var(--fg2)}
+blockquote.q{margin:0 0 14px;padding:10px 14px;border-left:3px solid var(--line2);color:var(--fg2);font-size:14px;line-height:1.65;max-height:9.5em;overflow:hidden;white-space:pre-wrap}
+.toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translate(-50%,20px);z-index:80;background:var(--fg);color:var(--panel);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:600;opacity:0;transition:all .2s;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.dragcover{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);color:#fff;font-size:20px;font-weight:700;pointer-events:none}
+.dragcover.on{display:flex}
+.foot{max-width:640px;margin:-56px auto 40px;padding:0 20px;font-size:12px;color:var(--mute);text-align:center}
+
+@media (max-width:700px){
+  .top{grid-template-columns:auto 1fr auto;padding:0 8px 0 14px;gap:6px}
+  .brand i{display:none}
+  .tabs{justify-content:flex-start}
+  .tab{padding:18px 9px 16px;font-size:14.5px}
+  .tab[aria-selected=true]::after{left:9px;right:9px}
+  .col{border-radius:0;border-left:0;border-right:0;margin-bottom:60px}
+  .post{padding:14px 16px 10px;column-gap:10px;grid-template-columns:40px minmax(0,1fr)}
+  .composer,.sec-h,.unit,.seqhead,.chips{padding-left:16px;padding-right:16px}
+  .scrim{align-items:flex-end;padding:0}
+  .sheet{border-radius:22px 22px 0 0;max-height:90vh;border-bottom:0}
+  .foot{margin-top:-40px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">串讀 <i>像滑動態一樣讀書</i></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="foryou">為你推薦</button>
+    <button class="tab" role="tab" data-tab="seq">順序閱讀</button>
+    <button class="tab" role="tab" data-tab="review">複習</button>
+    <button class="tab" role="tab" data-tab="saved">收藏</button>
+    <button class="tab" role="tab" data-tab="shelf">書架</button>
+  </nav>
+  <div class="topr"><button class="iconbtn ic" data-act="refresh" title="換一批" aria-label="換一批"></button></div>
+</header>
+
+<main class="col">
+  <form class="composer" id="composer">
+    <div class="me" aria-hidden="true"></div>
+    <input id="q" type="search" placeholder="今天想讀點什麼？搜尋全部書摘…" autocomplete="off">
+    <button type="button" class="pill" data-act="import">匯入書籍</button>
+  </form>
+  <div id="notice"></div>
+  <div id="feed"></div>
+  <div id="sentinel" class="end"></div>
+</main>
+<p class="foot">檔案只在這個瀏覽器裡解析與保存，不會上傳。換瀏覽器或清除網站資料後需要重新匯入。</p>
+<div class="dragcover" id="dragcover">放開即可匯入</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* ================= icons ================= */
+const SV = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const I = {
+  heart: SV('<path d="M16.6 3.8c-1.9 0-3.5 1-4.6 2.6-1.1-1.6-2.7-2.6-4.6-2.6C4.4 3.8 2.2 6.2 2.2 9.2c0 5.4 8.5 10.6 9.8 11 1.3-.4 9.8-5.6 9.8-11 0-3-2.2-5.4-5.2-5.4z"/>'),
+  bubble: SV('<path d="M20.4 16.6A8.8 8.8 0 1 0 16.8 20l4.2 1.1z"/>'),
+  mark: SV('<path d="M6.5 3.5h11v17.2L12 16.6l-5.5 4.1z"/>'),
+  send: SV('<path d="M21.5 2.8 9.9 14M21.5 2.8 14.6 21l-4.7-7-7.2-4.3z"/>'),
+  refresh: SV('<path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8M20.2 3.8v4.6h-4.6"/>'),
+  dots: SV('<circle cx="5.5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="18.5" cy="12" r=".6"/>'),
+  x: SV('<path d="M6 6l12 12M18 6 6 18"/>'),
+  book: SV('<path d="M3.5 5.2c2.8-1.3 5.6-1.3 8.5.4v14c-2.9-1.7-5.7-1.7-8.5-.4zM20.5 5.2c-2.8-1.3-5.6-1.3-8.5.4v14c2.9-1.7 5.7-1.7 8.5-.4z"/>'),
+  cloud: SV('<path d="M7 18.5a4.7 4.7 0 0 1-.7-9.4A6.2 6.2 0 0 1 18.2 9a4.3 4.3 0 0 1 .3 8.6M12 12.2v8M8.8 15.2 12 12l3.2 3.2"/>'),
+  lock: SV('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  list: SV('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
+};
+document.querySelector('[data-act=refresh]').innerHTML = I.refresh;
+document.querySelector('.me').innerHTML = I.book;
+
+/* ================= helpers ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tick = () => new Promise(r => setTimeout(r, 0));
+const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.codePointAt(0)) | 0; return Math.abs(h); };
+const fmt = n => n.toLocaleString('zh-Hant');
+function throttle(fn, ms) { let t = 0, q = null; return (...a) => { const n = Date.now(); if (n - t >= ms) { t = n; fn(...a); } else { clearTimeout(q); q = setTimeout(() => { t = Date.now(); fn(...a); }, ms); } }; }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800); }
+const PALETTE = ['#4f63b0','#a7804f','#b4623f','#4f8a66','#8463ad','#3f88a3','#a5547a','#7b8a3f','#5d6d7e','#b0703a'];
+
+/* ================= storage (IndexedDB, best effort) ================= */
+const DB = {
+  db: null,
+  async open() {
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open('chuandu', 1);
+        r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('books', { keyPath: 'id' }); d.createObjectStore('kv'); };
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+    } catch (e) { this.db = null; }
+  },
+  tx(store, mode, fn) {
+    if (!this.db) return Promise.resolve(undefined);
+    return new Promise((res, rej) => {
+      try {
+        const t = this.db.transaction(store, mode); const req = fn(t.objectStore(store));
+        t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      } catch (e) { rej(e); }
+    });
+  },
+  books() { return this.tx('books', 'readonly', s => s.getAll()).catch(() => []); },
+  put(b) { return this.tx('books', 'readwrite', s => s.put(b)); },
+  del(id) { return this.tx('books', 'readwrite', s => s.delete(id)).catch(() => {}); },
+  get(k) { return this.tx('kv', 'readonly', s => s.get(k)).catch(() => undefined); },
+  set(k, v) { return this.tx('kv', 'readwrite', s => s.put(v, k)).catch(() => {}); },
+};
+
+/* ================= app state ================= */
+const S = {
+  books: [], units: [], unitByKey: new Map(),
+  st: { likes: {}, marks: {}, notes: {}, progress: {}, lastUnit: null, quiz: {} },
+  tab: 'foryou', q: '', seen: new Set(), loadMore: null, endHTML: '', savedFilter: 'all',
+  seq: null, // {u, lo, hi}
+  terms: new Map(), qseen: new Set(), fyN: 0,
+};
+let saveT = 0;
+function saveState() { clearTimeout(saveT); saveT = setTimeout(() => DB.set('state', S.st), 400); }
+
+/* ================= text → posts ================= */
+const TARGET = 150, SOFT = 290, LONG = 330, PIECE = 230;
+function splitLong(t) {
+  const sents = t.split(/(?<=[。！？!?；;…][」』”’"）)]?)|(?<=[.!?]["”’)]?\s)/).filter(Boolean);
+  const out = []; let cur = '';
+  for (let s of sents) {
+    while (s.length > PIECE * 1.8) { if (cur) { out.push(cur); cur = ''; } out.push(s.slice(0, PIECE)); s = s.slice(PIECE); }
+    if (cur && cur.length + s.length > PIECE) { out.push(cur); cur = ''; }
+    cur += s;
+  }
+  if (cur) out.push(cur);
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function chunk(paras, breaks) {
+  const posts = [], p2p = new Array(paras.length);
+  let buf = [], len = 0, head = null;
+  const flush = () => { if (buf.length || head) posts.push(head ? { h: head, x: buf.join('\n') } : { x: buf.join('\n') }); buf = []; len = 0; head = null; };
+  paras.forEach((p, i) => {
+    if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
+    if (breaks.has(i) || p.h) flush();
+    p2p[i] = posts.length;
+    if (p.h && p.x.length <= 80) { head = p.x; return; }
+    const t = p.x;
+    if (t.length > LONG) {
+      for (const piece of splitLong(t)) { if (len && len + piece.length > SOFT) flush(); buf.push(piece); len += piece.length; if (len >= TARGET) flush(); }
+      return;
+    }
+    if (len && len + t.length > SOFT) flush();
+    buf.push(t); len += t.length;
+    if (len >= TARGET) flush();
+  });
+  flush();
+  return { posts, p2p };
+}
+const NUM_RE = /^\s*(?:[0-9０-９]{1,4}|[一二三四五六七八九十百]{1,4}|第\s*[0-9０-９一二三四五六七八九十百]+\s*[冊册卷部本])\s*[·・．.\-—、:：\s]/;
+function buildBook({ title, author = '', paras, toc, sample = false, id }) {
+  const breaks = new Set(toc.map(e => e.pi).filter(x => x != null));
+  const { posts, p2p } = chunk(paras, breaks);
+  const T = toc.filter(e => e.pi != null && e.t).map((e, k) => ({ t: e.t.replace(/\s+/g, ' ').trim(), d: e.d, p: e.pi < p2p.length ? p2p[e.pi] : posts.length, k }))
+    .sort((a, b) => a.p - b.p || a.k - b.k).map(({ t, d, p }) => ({ t, d, p }));
+  let ud = -1, units = null;
+  for (let d = 0; d <= 2 && !units; d++) {
+    const lv = T.filter(e => e.d === d);
+    const nums = lv.filter(e => NUM_RE.test(e.t));
+    if (nums.length >= 4 && nums.length >= lv.length * 0.6) {
+      ud = d;
+      units = nums.map((e, i) => ({ t: e.t, s: e.p, e: i + 1 < nums.length ? nums[i + 1].p : posts.length }));
+      if (units[0].s > 0) units.unshift({ t: '卷首・總目錄', s: 0, e: units[0].s });
+      units = units.filter(u => u.e > u.s);
+    }
+  }
+  if (!units || !units.length) { ud = -1; units = [{ t: title, s: 0, e: posts.length }]; }
+  return { id: id || 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title, author, collection: ud >= 0, ud, posts, toc: T, units, added: Date.now(), sample };
+}
+
+/* ================= EPUB ================= */
+const BLOCK_TAGS = 'P DIV H1 H2 H3 H4 H5 H6 LI BLOCKQUOTE PRE DT DD TD TH FIGCAPTION SECTION ARTICLE ASIDE HEADER FOOTER UL OL DL TABLE THEAD TBODY TR FIGURE NAV MAIN HR CENTER ADDRESS'.split(' ');
+const BLOCK = new Set(BLOCK_TAGS);
+const BLOCK_SEL = BLOCK_TAGS.map(t => t.toLowerCase()).join(',');
+const SKIP = new Set(['SCRIPT', 'STYLE', 'HEAD', 'NOSCRIPT', 'TEMPLATE', 'svg', 'SVG', 'MATH', 'RT', 'RP']);
+const CJK = '⺀-鿿豈-﫿＀-￯　-〿';
+const CJK_GAP = new RegExp(`([${CJK}])\\n(?=[${CJK}])`, 'g');
+function norm(t) {
+  // source line breaks between CJK chars vanish; real spaces are kept
+  return t.replace(/\r/g, '').replace(/[ \t\f\v\u00a0]*\n[ \t\n\f\v\u00a0]*/g, '\n').replace(CJK_GAP, '$1').replace(/[ \t\n\f\v\u00a0]+/g, ' ').replace(/ ?\u2028 ?/g, '\n').replace(/^[\s　]+|[\s　]+$/gm, '').trim();
+}
+function collectIds(n, onId) { if (n.id) onId(n.id); const a = n.getAttribute && n.getAttribute('name'); if (a && n.tagName === 'A') onId(a); for (const c of n.querySelectorAll('[id],a[name]')) onId(c.id || c.getAttribute('name')); }
+function textOf(n) {
+  let s = '';
+  for (const c of n.childNodes) {
+    if (c.nodeType === 3) s += c.nodeValue;
+    else if (c.nodeType === 1 && !SKIP.has(c.tagName)) s += c.tagName === 'BR' ? '\u2028' : textOf(c);
+  }
+  return s;
+}
+function walk(el, emit, onId) {
+  let inline = '';
+  const flushInline = () => { const t = norm(inline); if (t) emit(t, false); inline = ''; };
+  for (const n of el.childNodes) {
+    if (n.nodeType === 3) { inline += n.nodeValue; continue; }
+    if (n.nodeType !== 1) continue;
+    const tag = n.tagName.toUpperCase();
+    if (SKIP.has(tag) || SKIP.has(n.tagName)) continue;
+    if (tag === 'BR') { inline += '\u2028'; continue; }
+    if (BLOCK.has(tag)) {
+      flushInline();
+      if (n.querySelector(BLOCK_SEL)) { if (n.id) onId(n.id); walk(n, emit, onId); }
+      else { collectIds(n, onId); const t = norm(textOf(n)); if (t) emit(t, /^H[1-6]$/.test(tag)); }
+    } else {
+      collectIds(n, onId);
+      if (n.querySelector && n.querySelector(BLOCK_SEL)) { flushInline(); walk(n, emit, onId); }
+      else inline += textOf(n);
+    }
+  }
+  flushInline();
+}
+function resolvePath(base, rel) {
+  try { rel = decodeURIComponent(rel); } catch (e) {}
+  const parts = (rel.startsWith('/') ? rel.slice(1) : base + rel).split('/'), out = [];
+  for (const p of parts) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); }
+  return out.join('/');
+}
+const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
+function hrefOf(base, href) { if (!href) return null; const [f, frag] = href.split('#'); if (!f) return null; return { file: resolvePath(base, f), frag: frag ? (() => { try { return decodeURIComponent(frag); } catch (e) { return frag; } })() : '' }; }
+function parseXML(s) {
+  let d = new DOMParser().parseFromString(s, 'application/xml');
+  if (d.getElementsByTagName('parsererror').length) d = new DOMParser().parseFromString(s, 'text/html');
+  return d;
+}
+const byLocal = (d, n) => Array.from(d.getElementsByTagNameNS('*', n));
+function parseNav(src, base) {
+  const doc = new DOMParser().parseFromString(src, 'text/html');
+  const navs = Array.from(doc.getElementsByTagName('nav'));
+  const nav = navs.find(n => /toc/.test(n.getAttribute('epub:type') || n.getAttribute('role') || '')) || navs[0];
+  const out = [];
+  const rec = (list, d) => {
+    for (const li of list.children) {
+      if (li.tagName !== 'LI') continue;
+      const a = Array.from(li.children).find(c => c.tagName === 'A' || c.tagName === 'SPAN');
+      const h = a && hrefOf(base, a.getAttribute('href'));
+      if (a && h) out.push({ t: norm(a.textContent), d, ...h });
+      const sub = Array.from(li.children).find(c => c.tagName === 'OL' || c.tagName === 'UL');
+      if (sub) rec(sub, d + 1);
+    }
+  };
+  const ol = nav && nav.querySelector('ol,ul');
+  if (ol) rec(ol, 0);
+  return out;
+}
+function parseNcx(src, base) {
+  const doc = parseXML(src), out = [];
+  const kids = (el, n) => Array.from(el.children).filter(c => (c.localName || c.tagName).toLowerCase() === n.toLowerCase());
+  const rec = (el, d) => {
+    for (const np of kids(el, 'navPoint')) {
+      const label = np.getElementsByTagNameNS('*', 'text')[0];
+      const content = kids(np, 'content')[0];
+      const h = content && hrefOf(base, content.getAttribute('src'));
+      if (label && h) out.push({ t: norm(label.textContent), d, ...h });
+      rec(np, d + 1);
+    }
+  };
+  const map = byLocal(doc, 'navMap')[0];
+  if (map) rec(map, 0);
+  return out;
+}
+async function parseEpub(file, status) {
+  if (!window.JSZip) throw new Error('EPUB 解析元件沒有載入，請確認網路後重新整理');
+  const zip = await JSZip.loadAsync(file);
+  const names = new Map(Object.keys(zip.files).map(n => [n.toLowerCase(), n]));
+  const read = p => { if (!p) return Promise.resolve(null); const f = zip.file(p) || zip.file(names.get(p.toLowerCase()) || ''); return f ? f.async('string') : Promise.resolve(null); };
+  const container = await read('META-INF/container.xml');
+  if (!container) throw new Error('不是有效的 EPUB（找不到 container.xml）');
+  const opfPath = byLocal(parseXML(container), 'rootfile')[0]?.getAttribute('full-path');
+  const opfSrc = await read(opfPath);
+  if (!opfSrc) throw new Error('不是有效的 EPUB（找不到 OPF）');
+  const opf = parseXML(opfSrc), base = dirOf(opfPath);
+  const title = (byLocal(opf, 'title')[0]?.textContent || '').trim() || file.name.replace(/\.[^.]+$/, '');
+  const author = (byLocal(opf, 'creator')[0]?.textContent || '').trim();
+  const manifest = {}; let navHref = null;
+  for (const it of byLocal(opf, 'item')) {
+    const href = resolvePath(base, it.getAttribute('href') || '');
+    manifest[it.getAttribute('id')] = { href, type: it.getAttribute('media-type') || '' };
+    if ((it.getAttribute('properties') || '').split(/\s+/).includes('nav')) navHref = href;
+  }
+  const spineEl = byLocal(opf, 'spine')[0];
+  const spine = byLocal(opf, 'itemref').map(r => manifest[r.getAttribute('idref')]).filter(m => m && !/image|css|font/.test(m.type)).map(m => m.href);
+  let toc = [];
+  try {
+    const ncxId = spineEl && spineEl.getAttribute('toc');
+    const ncx = (ncxId && manifest[ncxId]?.href) || Object.values(manifest).find(m => /ncx/.test(m.type))?.href;
+    if (navHref) toc = parseNav(await read(navHref), dirOf(navHref));
+    if (toc.length < 2 && ncx) { const t2 = parseNcx(await read(ncx), dirOf(ncx)); if (t2.length > toc.length) toc = t2; }
+  } catch (e) { console.warn(e); }
+  const byFile = new Map();
+  toc.forEach(e => { e.pi = null; if (!byFile.has(e.file)) byFile.set(e.file, []); byFile.get(e.file).push(e); });
+  const paras = []; let pending = [];
+  for (let si = 0; si < spine.length; si++) {
+    if (si % 4 === 0) { status(`解析章節 ${si + 1} / ${spine.length}`); await tick(); }
+    const href = spine[si];
+    const src = await read(href); if (!src) continue;
+    const doc = new DOMParser().parseFromString(src, 'text/html');
+    const fileStart = paras.length, frag = new Map();
+    for (const e of byFile.get(href) || []) { if (!e.frag) pending.push(e); else { if (!frag.has(e.frag)) frag.set(e.frag, []); frag.get(e.frag).push(e); } }
+    walk(doc.body || doc.documentElement, (x, h) => {
+      paras.push({ x, h }); if (pending.length) { for (const e of pending) e.pi = paras.length - 1; pending = []; }
+    }, id => { const l = frag.get(id); if (l) { pending.push(...l); frag.delete(id); } });
+    for (const l of frag.values()) for (const e of l) { if (paras.length > fileStart) e.pi = fileStart; else pending.push(e); }
+  }
+  return buildBook({ title, author, paras, toc });
+}
+
+/* ================= TXT ================= */
+const COMMON = new Set('的一是不了在人有我他這这个個們们中來来上大為为和國国地到以說说時时要就出會会也你對对生能而子那得於于著着下自之年過过發发後后作裡里用道行所然家種种事成方多經经麼么去法學学如都同現现當当沒没動动面起看定天分還还進进好小部其些主樣样理心她本前開开但因只從从想實实'.split(''));
+function decodeSmart(buf) {
+  if (buf[0] === 0xFF && buf[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xFE && buf[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) {}
+  const sample = buf.subarray(0, 300000); let best = 'gb18030', score = -1;
+  for (const enc of ['big5', 'gb18030']) {
+    try { const t = new TextDecoder(enc).decode(sample); let n = 0; for (const c of t) if (COMMON.has(c)) n++; if (n > score) { score = n; best = enc; } } catch (e) {}
+  }
+  return new TextDecoder(best).decode(buf);
+}
+const HEAD_RE = /^\s*(第\s*[0-9０-９零〇一二三四五六七八九十百千萬万两兩]+\s*[章回節节卷部篇集幕]|序章|序言|序(?=\s|$)|楔子|引子|前言|後記|后记|尾聲|尾声|終章|终章|番外|附錄|附录|chapter\s+[\divxlc]+|part\s+[\divxlc]+|book\s+[\divxlc]+)(?![。，,.])/i;
+async function parseTxt(file) {
+  const text = decodeSmart(new Uint8Array(await file.arrayBuffer())).replace(/^﻿/, '');
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const nonblank = lines.filter(l => l.trim());
+  const blank = lines.length - nonblank.length;
+  const avg = nonblank.reduce((a, l) => a + l.length, 0) / Math.max(1, nonblank.length);
+  const latin = (text.slice(0, 20000).match(/[a-z]/gi) || []).length > 8000;
+  const blocks = blank > lines.length * 0.15 && latin && avg < 100;
+  const paras = [], toc = [];
+  const mdMode = /^#{1,3}\s+\S/m.test(text);   // file marks its own headings
+  const push = raw => {
+    let x = norm(raw); if (!x) return;
+    const md = x.match(/^(#{1,3})\s+(.+)$/);   // Markdown-style headings: # chapter, ## section
+    if (md) { x = md[2].trim(); toc.push({ t: x, d: md[1].length - 1, pi: paras.length }); paras.push({ x, h: true }); return; }
+    const h = !mdMode && x.length <= 40 && HEAD_RE.test(x) && !/[。，！？；,!?;]/.test(x.slice(0, -1)) && !/[。，；,;]$/.test(x);
+    if (h) toc.push({ t: x, d: 0, pi: paras.length });
+    paras.push({ x, h });
+  };
+  if (blocks) { let cur = []; for (const l of lines) { if (l.trim()) cur.push(l.trim()); else if (cur.length) { push(cur.join(' ')); cur = []; } } if (cur.length) push(cur.join(' ')); }
+  else for (const l of lines) push(l);
+  return buildBook({ title: file.name.replace(/\.[^.]+$/, ''), paras, toc });
+}
+
+/* ================= PDF ================= */
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('無法載入 PDF 元件')); document.head.appendChild(s); }); }
+async function parsePdf(file, status) {
+  if (!window.pdfjsLib) { status('載入 PDF 元件…'); await loadScript(PDFJS + 'pdf.worker.min.js'); await loadScript(PDFJS + 'pdf.min.js'); }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+  const meta = await pdf.getMetadata().catch(() => null);
+  const title = (meta?.info?.Title || '').trim() || file.name.replace(/\.[^.]+$/, '');
+  const paras = [], pageStart = []; let cur = '';
+  const join = (a, b) => /[A-Za-z]-$/.test(a) && /^[a-z]/.test(b) ? a.slice(0, -1) + b : (/[A-Za-z0-9,.;:!?]$/.test(a) && /^[A-Za-z0-9(]/.test(b) ? a + ' ' + b : a + b);
+  for (let n = 1; n <= pdf.numPages; n++) {
+    if (n % 4 === 1) { status(`解析頁面 ${n} / ${pdf.numPages}`); await tick(); }
+    pageStart[n] = paras.length;
+    const tc = await (await pdf.getPage(n)).getTextContent();
+    const lines = []; let line = '', lastY = null;
+    for (const it of tc.items) {
+      if (!('str' in it)) continue;
+      const y = it.transform[5];
+      if (lastY !== null && Math.abs(y - lastY) > 2 && line.trim()) { lines.push(line); line = ''; }
+      line += it.str; lastY = y;
+      if (it.hasEOL) { lines.push(line); line = ''; lastY = null; }
+    }
+    if (line.trim()) lines.push(line);
+    const cl = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && !/^[\d\s\-–—·|/第頁页pP.]+$/.test(l));
+    const maxLen = Math.max(1, ...cl.map(l => l.length));
+    for (const l of cl) {
+      cur = cur ? join(cur, l) : l;
+      if (/[。！？!?.」”"』:：]$/.test(l) && l.length < maxLen * 0.85) { paras.push({ x: norm(cur), h: false }); cur = ''; }
+    }
+  }
+  if (cur) paras.push({ x: norm(cur), h: false });
+  const toc = [];
+  try {
+    const rec = async (items, d) => {
+      for (const it of items || []) {
+        let pi = null;
+        try {
+          let dest = it.dest; if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+          if (dest && dest[0] != null) { const idx = typeof dest[0] === 'number' ? dest[0] : await pdf.getPageIndex(dest[0]); pi = pageStart[idx + 1]; }
+        } catch (e) {}
+        if (pi != null && pi < paras.length) toc.push({ t: it.title || '', d, pi });
+        if (d < 2) await rec(it.items, d + 1);
+      }
+    };
+    await rec(await pdf.getOutline(), 0);
+  } catch (e) {}
+  return buildBook({ title, author: (meta?.info?.Author || '').trim(), paras, toc });
+}
+
+/* ================= sample library (public-domain classics) ================= */
+function sampleBook() {
+  const V = [
+    ['001 · 論語・學而', null, ['子曰：「學而時習之，不亦說乎？有朋自遠方來，不亦樂乎？人不知而不慍，不亦君子乎？」','有子曰：「其為人也孝弟，而好犯上者，鮮矣；不好犯上，而好作亂者，未之有也。君子務本，本立而道生。孝弟也者，其為仁之本與！」','子曰：「巧言令色，鮮矣仁！」','曾子曰：「吾日三省吾身：為人謀而不忠乎？與朋友交而不信乎？傳不習乎？」','子曰：「道千乘之國：敬事而信，節用而愛人，使民以時。」','子曰：「弟子入則孝，出則弟，謹而信，汎愛眾，而親仁。行有餘力，則以學文。」','子夏曰：「賢賢易色；事父母，能竭其力；事君，能致其身；與朋友交，言而有信。雖曰未學，吾必謂之學矣。」','子曰：「君子不重則不威，學則不固。主忠信，無友不如己者，過則勿憚改。」','曾子曰：「慎終追遠，民德歸厚矣。」','子禽問於子貢曰：「夫子至於是邦也，必聞其政，求之與？抑與之與？」子貢曰：「夫子溫、良、恭、儉、讓以得之。夫子之求之也，其諸異乎人之求之與？」','子曰：「父在，觀其志；父沒，觀其行；三年無改於父之道，可謂孝矣。」','有子曰：「禮之用，和為貴。先王之道，斯為美；小大由之。有所不行，知和而和，不以禮節之，亦不可行也。」','有子曰：「信近於義，言可復也；恭近於禮，遠恥辱也；因不失其親，亦可宗也。」','子曰：「君子食無求飽，居無求安，敏於事而慎於言，就有道而正焉，可謂好學也已。」','子貢曰：「貧而無諂，富而無驕，何如？」子曰：「可也；未若貧而樂，富而好禮者也。」子貢曰：「《詩》云：『如切如磋，如琢如磨。』其斯之謂與？」子曰：「賜也，始可與言詩已矣，告諸往而知來者。」','子曰：「不患人之不己知，患不知人也。」']],
+    ['002 · 道德經（第一至十章）', '第', ['道可道，非常道；名可名，非常名。無名天地之始；有名萬物之母。故常無欲，以觀其妙；常有欲，以觀其徼。此兩者，同出而異名，同謂之玄。玄之又玄，眾妙之門。','天下皆知美之為美，斯惡已；皆知善之為善，斯不善已。故有無相生，難易相成，長短相形，高下相傾，音聲相和，前後相隨。是以聖人處無為之事，行不言之教；萬物作焉而不辭，生而不有，為而不恃，功成而弗居。夫唯弗居，是以不去。','不尚賢，使民不爭；不貴難得之貨，使民不為盜；不見可欲，使民心不亂。是以聖人之治，虛其心，實其腹，弱其志，強其骨。常使民無知無欲。使夫智者不敢為也。為無為，則無不治。','道沖，而用之或不盈。淵兮，似萬物之宗。挫其銳，解其紛，和其光，同其塵。湛兮，似或存。吾不知誰之子，象帝之先。','天地不仁，以萬物為芻狗；聖人不仁，以百姓為芻狗。天地之間，其猶橐籥乎？虛而不屈，動而愈出。多言數窮，不如守中。','谷神不死，是謂玄牝。玄牝之門，是謂天地根。綿綿若存，用之不勤。','天長地久。天地所以能長且久者，以其不自生，故能長生。是以聖人後其身而身先；外其身而身存。非以其無私邪？故能成其私。','上善若水。水善利萬物而不爭，處眾人之所惡，故幾於道。居善地，心善淵，與善仁，言善信，正善治，事善能，動善時。夫唯不爭，故無尤。','持而盈之，不如其已；揣而銳之，不可長保。金玉滿堂，莫之能守；富貴而驕，自遺其咎。功遂身退，天之道也。','載營魄抱一，能無離乎？專氣致柔，能如嬰兒乎？滌除玄覽，能無疵乎？愛民治國，能無知乎？天門開闔，能為雌乎？明白四達，能無為乎？生之、畜之，生而不有，為而不恃，長而不宰，是謂玄德。']],
+    ['003 · 桃花源記', null, ['晉太元中，武陵人捕魚為業。緣溪行，忘路之遠近。忽逢桃花林，夾岸數百步，中無雜樹，芳草鮮美，落英繽紛。漁人甚異之。復前行，欲窮其林。','林盡水源，便得一山，山有小口，彷彿若有光。便捨船，從口入。初極狹，纔通人。復行數十步，豁然開朗。土地平曠，屋舍儼然，有良田美池桑竹之屬。阡陌交通，雞犬相聞。其中往來種作，男女衣著，悉如外人。黃髮垂髫，並怡然自樂。','見漁人，乃大驚，問所從來。具答之。便要還家，設酒殺雞作食。村中聞有此人，咸來問訊。自云先世避秦時亂，率妻子邑人來此絕境，不復出焉，遂與外人間隔。問今是何世，乃不知有漢，無論魏晉。此人一一為具言所聞，皆歎惋。餘人各復延至其家，皆出酒食。停數日，辭去。此中人語云：「不足為外人道也。」','既出，得其船，便扶向路，處處誌之。及郡下，詣太守，說如此。太守即遣人隨其往，尋向所誌，遂迷，不復得路。','南陽劉子驥，高尚士也，聞之，欣然規往。未果，尋病終。後遂無問津者。']],
+    ['004 · 岳陽樓記', null, ['慶曆四年春，滕子京謫守巴陵郡。越明年，政通人和，百廢具興。乃重修岳陽樓，增其舊制，刻唐賢今人詩賦於其上。屬予作文以記之。','予觀夫巴陵勝狀，在洞庭一湖。銜遠山，吞長江，浩浩湯湯，橫無際涯；朝暉夕陰，氣象萬千。此則岳陽樓之大觀也，前人之述備矣。然則北通巫峽，南極瀟湘，遷客騷人，多會於此，覽物之情，得無異乎？','若夫淫雨霏霏，連月不開；陰風怒號，濁浪排空；日星隱曜，山岳潛形；商旅不行，檣傾楫摧；薄暮冥冥，虎嘯猿啼。登斯樓也，則有去國懷鄉，憂讒畏譏，滿目蕭然，感極而悲者矣。','至若春和景明，波瀾不驚，上下天光，一碧萬頃；沙鷗翔集，錦鱗游泳；岸芷汀蘭，郁郁青青。而或長煙一空，皓月千里，浮光躍金，靜影沉璧，漁歌互答，此樂何極！登斯樓也，則有心曠神怡，寵辱偕忘，把酒臨風，其喜洋洋者矣。','嗟夫！予嘗求古仁人之心，或異二者之為，何哉？不以物喜，不以己悲；居廟堂之高，則憂其民；處江湖之遠，則憂其君。是進亦憂，退亦憂。然則何時而樂耶？其必曰「先天下之憂而憂，後天下之樂而樂」乎！噫！微斯人，吾誰與歸？','時六年九月十五日。']],
+    ['005 · 莊子・逍遙遊（節選）', null, ['北冥有魚，其名為鯤。鯤之大，不知其幾千里也；化而為鳥，其名為鵬。鵬之背，不知其幾千里也；怒而飛，其翼若垂天之雲。是鳥也，海運則將徙於南冥。南冥者，天池也。','《齊諧》者，志怪者也。《諧》之言曰：「鵬之徙於南冥也，水擊三千里，摶扶搖而上者九萬里，去以六月息者也。」野馬也，塵埃也，生物之以息相吹也。天之蒼蒼，其正色邪？其遠而無所至極邪？其視下也，亦若是則已矣。','且夫水之積也不厚，則其負大舟也無力。覆杯水於坳堂之上，則芥為之舟；置杯焉則膠，水淺而舟大也。風之積也不厚，則其負大翼也無力。故九萬里，則風斯在下矣，而後乃今培風；背負青天，而莫之夭閼者，而後乃今將圖南。','蜩與學鳩笑之曰：「我決起而飛，搶榆枋而止，時則不至，而控於地而已矣，奚以之九萬里而南為？」適莽蒼者，三飡而反，腹猶果然；適百里者，宿舂糧；適千里者，三月聚糧。之二蟲又何知！','小知不及大知，小年不及大年。奚以知其然也？朝菌不知晦朔，蟪蛄不知春秋，此小年也。楚之南有冥靈者，以五百歲為春，五百歲為秋；上古有大椿者，以八千歲為春，八千歲為秋，此大年也。而彭祖乃今以久特聞，眾人匹之，不亦悲乎！']],
+  ];
+  const CN = ['一','二','三','四','五','六','七','八','九','十'];
+  const paras = [], toc = [];
+  for (const [vt, chap, list] of V) {
+    toc.push({ t: vt, d: 0, pi: paras.length });
+    list.forEach((x, i) => { if (chap) toc.push({ t: `第${CN[i]}章`, d: 1, pi: paras.length }); paras.push({ x, h: false }); });
+  }
+  return buildBook({ id: 'sample-classics', title: '古文小叢書', author: '公有領域', paras, toc, sample: true });
+}
+
+/* ================= units & lookups ================= */
+function rebuild() {
+  S.units = []; S.unitByKey = new Map(); S.terms = new Map();
+  for (const b of S.books) {
+    b._units = b.units.map((u, idx) => {
+      const m = u.t.match(/^\s*([0-9０-９]{1,4})/);
+      const o = { key: b.id + '#' + idx, book: b, idx, t: u.t, s: u.s, e: u.e,
+        color: PALETTE[hash(b.id + '|' + u.t) % PALETTE.length],
+        badge: b.collection && m ? m[1].slice(-3) : ([...u.t.replace(/^[\s\d０-９·・.\-—、:：《「]+/, '')][0] || '書') };
+      S.units.push(o); S.unitByKey.set(o.key, o); return o;
+    });
+  }
+}
+function unitOf(b, i) { for (const u of b._units) if (i >= u.s && i < u.e) return u; return b._units[b._units.length - 1]; }
+function chapterOf(b, u, i) {
+  const T = b.toc; let lo = 0, hi = T.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (T[m].p <= i) { k = m; lo = m + 1; } else hi = m - 1; }
+  for (; k >= 0; k--) { const e = T[k]; if (e.p < u.s) return ''; if (e.d > b.ud && !(b.collection === false && e.t === b.title)) return e.t; }
+  return '';
+}
+const keyOf = (b, i) => b.id + ':' + i;
+function parseKey(k) { const j = k.lastIndexOf(':'); const b = S.books.find(x => x.id === k.slice(0, j)); return b ? { b, i: +k.slice(j + 1) } : null; }
+const ownBooks = () => S.books.filter(b => !b.sample);
+
+/* ================= rendering ================= */
+const feed = $('#feed'), sentinel = $('#sentinel');
+function hl(s, q) {
+  const e = esc(s); if (!q) return e;
+  const qe = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return e.replace(new RegExp(qe, 'gi'), m => `<mark>${m}</mark>`);
+}
+const nameHTML = (b, u) => b.collection
+  ? `<b class="bk">${esc(b.title)}</b><span class="chev">›</span><b>${esc(u.t)}</b>`
+  : `<b>${esc(b.title)}</b>`;
+function postHTML(b, i, o = {}) {
+  const p = b.posts[i]; if (!p) return '';
+  const u = unitOf(b, i), k = keyOf(b, i), ch = chapterOf(b, u, i);
+  const liked = !!S.st.likes[k], marked = !!S.st.marks[k], note = S.st.notes[k];
+  const name = nameHTML(b, u);
+  const idx = o.seq && !o.reply ? `<span class="idx">#${i - u.s + 1}</span>` : '';
+  return `<article class="post${o.seq ? ' seq' : ''}${o.reply ? ' qz reply' : ''}" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}"${o.reply ? ` data-q="${esc(o.q)}"` : ''}>
+  <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div>${o.seq ? '' : '<div class="mini"></div>'}</div>
+  <div class="body">
+    <div class="meta">${name}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
+    <div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>
+    ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
+    <div class="acts">
+      <button class="act ic like${liked ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
+      <button class="act ic note${note ? ' on' : ''}" data-act="note" aria-label="寫筆記">${I.bubble}</button>
+      <button class="act ic mark${marked ? ' on' : ''}" data-act="mark" aria-label="收藏">${I.mark}</button>
+      <button class="act ic" data-act="share" aria-label="複製">${I.send}</button>
+      ${o.seq && !o.reply ? '' : '<button class="orig" data-act="orig">讀原文 ›</button>'}
+    </div>
+  </div>
+  ${o.seq ? '' : '<button class="thr" data-act="thread">查看串文</button>'}
+</article>`;
+}
+function setTabs() { document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === S.tab)); }
+function notice() {
+  const n = $('#notice');
+  if (!ownBooks().length && (S.tab === 'foryou' || S.tab === 'seq' || S.tab === 'review')) n.innerHTML = `<div class="note-line">目前是內建範例（公有領域古文）。<button data-act="import">匯入你自己的 EPUB / TXT / PDF</button> 後，推薦流只會出現你的書。</div>`;
+  else n.innerHTML = '';
+}
+function setLoader(fn, endHTML = '') {
+  S.loadMore = fn; S.endHTML = endHTML; sentinel.innerHTML = fn ? '' : endHTML; checkMore();
+}
+function checkMore() {
+  if (!S.loadMore || S._loading) return;
+  if (sentinel.getBoundingClientRect().top < innerHeight + 1000) {
+    S._loading = true; const more = S.loadMore(); S._loading = false;
+    if (more === false) { S.loadMore = null; sentinel.innerHTML = S.endHTML; return; }
+    requestAnimationFrame(checkMore);
+  }
+}
+function render(scrollTop = true) {
+  setTabs(); notice();
+  if (scrollTop) window.scrollTo(0, 0);
+  S.seqActive = false;
+  if (S.tab === 'foryou') renderForYou();
+  else if (S.tab === 'seq') renderSeq();
+  else if (S.tab === 'review') renderReview();
+  else if (S.tab === 'saved') renderSaved();
+  else if (S.tab === 'shelf') renderShelf();
+  else if (S.tab === 'search') renderSearch();
+}
+
+/* ---- 為你推薦 ---- */
+function feedPool() { const own = S.units.filter(u => !u.book.sample); return (own.length ? own : S.units).filter(u => u.e > u.s); }
+function pickOne() {
+  const pool = feedPool(); if (!pool.length) return null;
+  const likedBy = {}; for (const k in S.st.likes) { const r = parseKey(k); if (r) { const u = unitOf(r.b, r.i); likedBy[u.key] = (likedBy[u.key] || 0) + 1; } }
+  const w = pool.map(u => Math.sqrt(u.e - u.s) * (1 + Math.min(3, (likedBy[u.key] || 0) * 0.5)));
+  const total = w.reduce((a, x) => a + x, 0);
+  for (let tries = 0; tries < 12; tries++) {
+    let r = Math.random() * total, k = 0; while (k < w.length - 1 && r > w[k]) { r -= w[k]; k++; }
+    const u = pool[k], span = u.e - u.s, skip = span > 40 ? Math.floor(span * 0.03) : 0;
+    const i = u.s + skip + Math.floor(Math.random() * Math.max(1, span - skip));
+    const p = u.book.posts[i]; if (!p) continue;
+    const key = keyOf(u.book, i);
+    if (S.seen.has(key) && tries < 11) continue;
+    if ((p.x.length < 45 || /版權|版权|ISBN|copyright/i.test(p.x)) && tries < 10) continue;
+    S.seen.add(key); return { b: u.book, i };
+  }
+  return null;
+}
+function renderForYou() {
+  if (!S.units.length) { feed.innerHTML = emptyHTML(); setLoader(null); return; }
+  feed.innerHTML = ''; S.fyN = 0;
+  setLoader(() => {
+    let h = '';
+    for (let n = 0; n < 8; n++) {
+      const r = pickOne(); if (r) h += postHTML(r.b, r.i);
+      if (++S.fyN % 6 === 0) { const z = quizPick(); if (z) h += quizHTML(z); }   // a review question every 6 posts
+    }
+    feed.insertAdjacentHTML('beforeend', h); return true;
+  });
+}
+function emptyHTML() { return `<div class="empty"><b>書架還是空的</b>匯入一本 EPUB、TXT 或文字版 PDF，它會被切成一則則短貼文。<br><button class="pill" data-act="import">匯入書籍</button></div>`; }
+
+/* ---- 順序閱讀 ---- */
+function currentUnit() {
+  let u = S.st.lastUnit && S.unitByKey.get(S.st.lastUnit);
+  if (!u) u = feedPool()[0] || S.units[0];
+  return u;
+}
+function openSeq(u, at) {
+  if (!u) return;
+  if (at != null) S.st.progress[u.key] = at;
+  S.st.lastUnit = u.key; saveState();
+  S.tab = 'seq'; render();
+}
+function seqHeadHTML(u, i) {
+  const n = u.e - u.s, pos = Math.min(n, Math.max(1, i - u.s + 1)), pct = Math.round(pos / n * 100);
+  return `<div class="seqhead" style="--c:${u.color}"><button class="av" data-act="unit" data-u="${esc(u.key)}">${esc(u.badge)}</button>
+    <div class="tt"><b>${esc(u.t)}</b><span id="seqpos">第 ${fmt(pos)} / ${fmt(n)} 條 · ${pct}%</span><div class="bar"><i id="seqbar" style="width:${pct}%"></i></div></div>
+    <button class="pill" data-act="unit" data-u="${esc(u.key)}">目錄</button></div>`;
+}
+function renderSeq() {
+  const u = currentUnit();
+  if (!u) { feed.innerHTML = emptyHTML(); setLoader(null); return; }
+  let start = S.st.progress[u.key]; if (start == null || start < u.s || start >= u.e) start = u.s;
+  S.seq = { u, lo: start, hi: start };
+  S.seqActive = true;
+  feed.innerHTML = seqHeadHTML(u, start) + `<button class="earlier" data-act="earlier"${start > u.s ? '' : ' hidden'}>↑ 載入前面的內容</button><div id="list"></div>`;
+  const list = $('#list');
+  const next = S.units[S.units.indexOf(u) + 1];
+  const nextOk = next && next.book === u.book;
+  setLoader(() => {
+    const sq = S.seq; if (sq.hi >= u.e) return false;
+    let h = ''; const to = Math.min(u.e, sq.hi + 12);
+    for (let i = sq.hi; i < to; i++) h += postHTML(u.book, i, { seq: true });
+    if (to - sq.hi >= 6) { const z = quizPick({ b: u.book, lo: sq.hi, hi: to }); if (z) h += quizHTML(z); }   // quick check on what was just read
+    sq.hi = to; list.insertAdjacentHTML('beforeend', h);
+    return sq.hi < u.e ? true : false;
+  }, `<div>—— 本${u.book.collection ? '冊' : '書'}讀完了 ——</div>${nextOk ? `<button class="pill" data-act="unitread" data-u="${esc(next.key)}">下一冊：${esc(next.t)}</button>` : `<button class="pill" data-act="tab" data-tab="shelf">回到書架</button>`}`);
+}
+function loadEarlier() {
+  const sq = S.seq; if (!sq) return; const u = sq.u;
+  const from = Math.max(u.s, sq.lo - 12); let h = '';
+  for (let i = from; i < sq.lo; i++) h += postHTML(u.book, i, { seq: true });
+  const before = document.documentElement.scrollHeight;
+  $('#list').insertAdjacentHTML('afterbegin', h); sq.lo = from;
+  window.scrollBy(0, document.documentElement.scrollHeight - before);
+  if (sq.lo <= u.s) $('[data-act=earlier]').hidden = true;
+}
+function trackSeq() {
+  if (!S.seqActive || !S.seq) return;
+  const els = feed.querySelectorAll('#list .post:not(.qz)'); if (!els.length) return;
+  const top = 58 + ($('.seqhead')?.offsetHeight || 0) + 4;
+  let lo = 0, hi = els.length - 1, k = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (els[m].getBoundingClientRect().bottom > top) { k = m; hi = m - 1; } else lo = m + 1; }
+  const i = +els[k].dataset.i, u = S.seq.u;
+  if (S.st.progress[u.key] !== i) {
+    S.st.progress[u.key] = i; S.st.lastUnit = u.key; saveState();
+    const n = u.e - u.s, pos = i - u.s + 1, pct = Math.round(pos / n * 100);
+    const sp = $('#seqpos'), sb = $('#seqbar');
+    if (sp) sp.textContent = `第 ${fmt(pos)} / ${fmt(n)} 條 · ${pct}%`; if (sb) sb.style.width = pct + '%';
+  }
+}
+
+/* ---- 收藏 ---- */
+function renderSaved() {
+  const f = S.savedFilter, items = new Map();
+  const add = (k, ts) => { if (!items.has(k) || items.get(k) < ts) items.set(k, ts); };
+  if (f === 'all' || f === 'marks') for (const k in S.st.marks) add(k, S.st.marks[k]);
+  if (f === 'all' || f === 'likes') for (const k in S.st.likes) add(k, S.st.likes[k]);
+  if (f === 'all' || f === 'notes') for (const k in S.st.notes) add(k, S.st.notes[k].ts);
+  if (f === 'wrong') for (const k in S.st.quiz) if (S.st.quiz[k].last === false) add(k, S.st.quiz[k].ts);
+  const list = [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => parseKey(k)).filter(Boolean);
+  const chip = (id, t) => `<button class="chip" data-act="sf" data-f="${id}" aria-pressed="${f === id}">${t}</button>`;
+  feed.innerHTML = `<div class="chips">${chip('all', '全部')}${chip('marks', '收藏')}${chip('likes', '喜歡')}${chip('notes', '筆記')}${chip('wrong', '答錯')}</div>` +
+    (list.length ? '' : f === 'wrong' ? `<div class="empty"><b>沒有答錯的題目</b>在「複習」或動態裡答錯的填空題，原文段落會收在這裡。</div>` : `<div class="empty"><b>這裡還沒有東西</b>在任何一則書摘按愛心、書籤或寫筆記，就會收進來。</div>`);
+  let n = 0;
+  setLoader(list.length ? () => { let h = ''; const to = Math.min(list.length, n + 15); for (; n < to; n++) h += postHTML(list[n].b, list[n].i, { showNote: true }); feed.insertAdjacentHTML('beforeend', h); return n < list.length; } : null);
+}
+
+/* ---- 書架 ---- */
+function unitRow(u) {
+  const n = u.e - u.s, p = S.st.progress[u.key], pct = p == null ? 0 : Math.round((p - u.s + 1) / n * 100);
+  return `<button class="unit" data-act="unit" data-u="${esc(u.key)}" style="--c:${u.color}"><span class="av">${esc(u.badge)}</span>
+    <span class="tt"><b>${esc(u.t)}</b><span>${fmt(n)} 條書摘${p == null ? '' : ` · 已讀 ${pct}%`}</span><div class="bar"><i style="width:${pct}%"></i></div></span></button>`;
+}
+function renderShelf() {
+  setLoader(null);
+  if (!S.books.length) { feed.innerHTML = emptyHTML(); return; }
+  const books = [...S.books].sort((a, b) => (a.sample - b.sample) || (b.added - a.added));
+  feed.innerHTML = books.map(b => `<section class="group">
+    <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 條書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
+    <button class="pill" data-act="delbook" data-b="${esc(b.id)}">移除</button></div>
+    ${b._units.map(unitRow).join('')}</section>`).join('') +
+    `<div class="end"><button class="pill solid" data-act="import">匯入更多書</button></div>`;
+}
+
+/* ---- 搜尋 ---- */
+function renderSearch() {
+  const q = S.q.trim(), ql = q.toLowerCase(); const hits = [];
+  if (q) for (const b of S.books) { for (let i = 0; i < b.posts.length && hits.length < 300; i++) { const p = b.posts[i]; if ((p.x + (p.h || '')).toLowerCase().includes(ql)) hits.push({ b, i }); } }
+  feed.innerHTML = `<div class="sec-h"><h2>搜尋「${esc(q)}」<small>${hits.length >= 300 ? '前 300' : hits.length} 筆</small></h2><button class="pill" data-act="clearq">清除</button></div>` +
+    (hits.length ? '' : `<div class="empty">找不到相符的書摘。</div>`);
+  let n = 0;
+  setLoader(hits.length ? () => { let h = ''; const to = Math.min(hits.length, n + 15); for (; n < to; n++) h += postHTML(hits[n].b, hits[n].i, { q }); feed.insertAdjacentHTML('beforeend', h); return n < hits.length; } : null);
+}
+
+/* ---- 複習：填空題（Threads 投票樣式） ---- */
+// Terms = Han-character n-grams (2–6) that recur across a unit and behave like words: they are
+// preceded and followed by many different characters (accessor variety), so fragments such as
+// 判力 (always after 既) or 有認為應從 (always the same template) are dropped.
+const STOP = new Set('的了是在和與与及或之其而也以為为於于則则者所即此但等這这那個个又就都並并被將将對对從从把讓让若因故乃亦且乎矣焉哉兮曰云'.split(''));
+const INNER_STOP = /[的了是]/;
+const HAN = /[㐀-鿿豈-﫿]+/g;
+const rand = n => Math.floor(Math.random() * n);
+function shuffle(a) { for (let j = a.length - 1; j > 0; j--) { const r = rand(j + 1); [a[j], a[r]] = [a[r], a[j]]; } return a; }
+const fullText = p => (p.h ? p.h + '\n' : '') + p.x;
+function grams(text, fn) { for (const run of text.match(HAN) || []) for (let L = 2; L <= 6; L++) for (let a = 0; a + L <= run.length; a++) fn(run.substr(a, L), run[a - 1] || '^', run[a + L] || '$'); }
+function termTable(b, u) {
+  const scope = u.e - u.s >= 60 ? u : { key: b.id + '*', s: 0, e: b.posts.length };
+  let T = S.terms.get(scope.key); if (T) return T;
+  const st = new Map(), step = Math.max(1, (scope.e - scope.s) / 600); let docs = 0;
+  for (let f = scope.s; f < scope.e; f += step) {
+    const p = b.posts[Math.floor(f)]; if (!p) continue; docs++;
+    const seen = new Set();
+    grams(fullText(p), (g, l, r) => {
+      let e = st.get(g); if (!e) st.set(g, e = { df: 0, l: '', r: '' });
+      if (!seen.has(g)) { seen.add(g); e.df++; }
+      if (e.l.length < 4 && !e.l.includes(l)) e.l += l;
+      if (e.r.length < 4 && !e.r.includes(r)) e.r += r;
+    });
+  }
+  const minDf = docs < 60 ? 2 : 3, minAV = docs < 60 ? 2 : 3, maxDf = Math.max(minDf + 1, docs * 0.7);
+  const good = new Map(), byLen = {};
+  for (const [g, e] of st) {
+    if (e.df < minDf || e.df > maxDf || e.l.length < minAV || e.r.length < minAV) continue;
+    const m = g.replace(/標的|目的/g, '物');   // 的 in these is part of the word (訴訟標的)
+    if (STOP.has(m[0]) || STOP.has(m[m.length - 1]) || INNER_STOP.test(m)) continue;
+    good.set(g, e.df); (byLen[g.length] ||= []).push(g);
+  }
+  for (const L in byLen) byLen[L].sort((x, y) => good.get(y) - good.get(x));
+  T = { good, byLen }; S.terms.set(scope.key, T); return T;
+}
+// numbers with a unit (第277條、30日、3年) make good questions in study books
+const NUM_Q = /([0-9０-９]{1,4})(個月|條|条|日|年|月|項|项|款|元|人|次|週|天|倍|歲|岁|萬|%|％)/g;
+function numQuiz(full) {
+  const ms = [...full.matchAll(NUM_Q)]; if (!ms.length) return null;
+  const m = ms[rand(ms.length)], n = +m[1].replace(/[０-９]/g, c => c.charCodeAt(0) - 0xFF10);
+  const alt = new Set();
+  for (const d of shuffle([1, 2, 3, 5, 10, -1, -2, -3, -5, -10])) { const v = n + d; if (v > 0) alt.add(v); if (alt.size === 3) break; }
+  if (alt.size < 3) return null;
+  return { ans: n + m[2], opts: shuffle([n, ...alt].map(v => v + m[2])), at: m.index, len: m[0].length };
+}
+function makeQuiz(b, i) {
+  const p = b.posts[i]; if (!p) return null;
+  const full = fullText(p); if (full.length < 30) return null;
+  if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
+  const T = termTable(b, unitOf(b, i)), c = new Map();
+  grams(full, g => { if (T.good.has(g)) c.set(g, T.good.get(g)); });
+  const ranked = [...c.keys()].map(g => [g, Math.min(g.length, 5) * Math.log2(1 + c.get(g)) * (0.6 + Math.random() * 0.8)]).sort((x, y) => y[1] - x[1]);
+  for (const [g] of ranked.slice(0, 5)) {
+    const pool = shuffle((T.byLen[g.length] || []).slice(0, 120));
+    if (pool.length < 12) for (const L of [g.length - 1, g.length + 1]) pool.push(...shuffle((T.byLen[L] || []).slice(0, 60)));
+    const alt = [];
+    for (const d of pool) {
+      if (alt.length === 3) break;
+      if (d.includes(g) || g.includes(d) || full.includes(d) || alt.some(a => a.includes(d) || d.includes(a))) continue;
+      alt.push(d);
+    }
+    if (alt.length === 3) return { ans: g, opts: shuffle([g, ...alt]) };
+  }
+  return numQuiz(full);
+}
+// where review questions come from: wrong answers first, then what you liked / saved / noted / read
+function quizPick(range, allowRandom = false) {
+  if (range) {
+    for (let t = 0; t < 8; t++) { const i = range.lo + rand(range.hi - range.lo), q = makeQuiz(range.b, i); if (q) return { b: range.b, i, q, why: '剛讀過的段落' }; }
+    return null;
+  }
+  const own = ownBooks().length > 0, src = [];
+  const add = (k, w, why) => { const r = parseKey(k); if (r && r.i < r.b.posts.length && (!own || !r.b.sample)) src.push({ ...r, k, w, why }); };
+  for (const k in S.st.quiz) if (S.st.quiz[k].last === false) add(k, 6, '上次答錯的段落');
+  for (const k in S.st.likes) add(k, 2, '你按過喜歡的段落');
+  for (const k in S.st.marks) add(k, 2, '你收藏的段落');
+  for (const k in S.st.notes) add(k, 2, '你寫過筆記的段落');
+  for (const k of [...S.seen].slice(0, -8)) add(k, 1, '剛滑過的段落');
+  for (const u of S.units) { const p = S.st.progress[u.key]; if (p != null && p > u.s) for (let n = 0; n < 4; n++) add(keyOf(u.book, u.s + rand(Math.min(p, u.e - 1) - u.s + 1)), 1, '讀過的段落'); }
+  const fresh = src.filter(x => !S.qseen.has(x.k)), list = fresh.length ? fresh : src;
+  const total = list.reduce((a, x) => a + x.w, 0);
+  for (let t = 0; t < 10 && list.length; t++) {
+    let r = Math.random() * total, j = 0; while (j < list.length - 1 && r > list[j].w) { r -= list[j].w; j++; }
+    const x = list[j], q = makeQuiz(x.b, x.i);
+    if (q) { S.qseen.add(x.k); return { b: x.b, i: x.i, q, why: x.why }; }
+  }
+  if (!allowRandom) return null;
+  for (let t = 0; t < 10; t++) { const r = pickOne(); const q = r && makeQuiz(r.b, r.i); if (q) return { ...r, q, why: '書中隨機一段' }; }
+  return null;
+}
+function quizHTML({ b, i, q, why }) {
+  const u = unitOf(b, i), ch = chapterOf(b, u, i), rec = S.st.quiz[keyOf(b, i)], full = fullText(b.posts[i]);
+  const blank = `<span class="blank" style="--n:${[...q.ans].length}">${esc(q.ans)}</span>`;
+  const body = q.at != null ? esc(full.slice(0, q.at)) + blank + esc(full.slice(q.at + q.len)) : full.split(q.ans).map(esc).join(blank);
+  return `<article class="post qz quiz" data-b="${esc(b.id)}" data-i="${i}" data-ans="${q.opts.indexOf(q.ans)}" style="--c:${u.color}">
+  <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}</button><div class="ln"></div></div>
+  <div class="body">
+    <div class="meta">${nameHTML(b, u)}<span class="tag">複習</span><span class="ch">${esc(ch)}</span><button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
+    <div class="qlead">${esc(why)} · 空格裡應該是什麼？</div>
+    <div class="text">${body}</div>
+    <div class="poll">${q.opts.map((t, n) => `<button class="opt" data-act="ans" data-o="${n}"><i></i><span>${esc(t)}</span><em></em></button>`).join('')}</div>
+    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次` : '選一個答案，原文會接在下面'}</div>
+  </div>
+</article>`;
+}
+function answerQuiz(btn, b, i, k) {
+  const el = btn.closest('.quiz'); if (!el || el.classList.contains('done')) return;
+  const pick = +btn.dataset.o, ans = +el.dataset.ans, ok = pick === ans, opts = el.querySelectorAll('.opt');
+  const answer = opts[ans].querySelector('span').textContent;
+  const rec = S.st.quiz[k] || (S.st.quiz[k] = { n: 0, ok: 0 });
+  rec.n++; if (ok) rec.ok++; rec.last = ok; rec.ts = Date.now(); saveState();
+  el.classList.add('done'); if (!ok) el.classList.add('miss');
+  opts.forEach((o, n) => { o.disabled = true; if (n === ans) { o.classList.add('right'); o.querySelector('em').textContent = ok ? '✓ 答對了' : '✓ 正確答案'; } else if (n === pick) { o.classList.add('wrong'); o.querySelector('em').textContent = '✗ 你的選擇'; } });
+  el.querySelectorAll('.blank').forEach(s => s.classList.add('filled'));
+  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · 這段答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  el.insertAdjacentHTML('afterend', postHTML(b, i, { seq: true, reply: true, q: answer }));
+}
+function renderReview() {
+  if (!S.units.length) { feed.innerHTML = emptyHTML(); setLoader(null); return; }
+  const recs = Object.values(S.st.quiz), n = recs.reduce((a, r) => a + r.n, 0), ok = recs.reduce((a, r) => a + r.ok, 0);
+  const wrong = recs.filter(r => r.last === false).length;
+  feed.innerHTML = `<div class="sec-h"><h2>複習<small>從你讀過、喜歡、收藏與答錯的段落出填空題${n ? ` · 共答 ${fmt(n)} 題 · 答對 ${Math.round(ok / n * 100)}%` : ''}</small></h2>${wrong ? `<button class="pill" data-act="wrongs">答錯 ${fmt(wrong)}</button>` : ''}</div>`;
+  let misses = 0;
+  setLoader(() => {
+    let h = ''; for (let c = 0; c < 4; c++) { const z = quizPick(null, true); if (z) h += quizHTML(z); }
+    if (!h && ++misses > 2) return false;
+    feed.insertAdjacentHTML('beforeend', h); return true;
+  }, '<div>這些段落暫時出不了題目，多讀幾段再回來。</div>');
+}
+
+/* ================= sheets ================= */
+let scrim = null;
+function openSheet(html) {
+  closeSheet(true);
+  scrim = document.createElement('div'); scrim.className = 'scrim';
+  scrim.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  scrim.addEventListener('mousedown', e => { if (e.target === scrim) closeSheet(); });
+  document.body.appendChild(scrim); document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => scrim && scrim.classList.add('open'));
+  return scrim.firstElementChild;
+}
+function closeSheet(now) { if (!scrim) return; const s = scrim; scrim = null; document.body.style.overflow = ''; if (now) s.remove(); else { s.classList.remove('open'); setTimeout(() => s.remove(), 160); } }
+const sheetHead = t => `<div class="sheet-h"><h3>${t}</h3><button class="iconbtn ic" data-act="close" aria-label="關閉">${I.x}</button></div>`;
+
+function unitSheet(u) {
+  const b = u.book, n = u.e - u.s, p = S.st.progress[u.key];
+  const at = p == null || p < u.s || p >= u.e ? u.s : p;
+  const entries = b.toc.filter(e => e.p >= u.s && e.p < u.e && e.d > b.ud);
+  const base = Math.min(...entries.map(e => e.d), 9);
+  const shown = entries.slice(0, 600);
+  const cur = (() => { let c = -1; shown.forEach((e, k) => { if (e.p <= at) c = k; }); return c; })();
+  const el = openSheet(sheetHead(esc(u.t)) + `<div class="sheet-b">
+    <p class="meta-l">${esc(b.title)} · 共 ${fmt(n)} 條書摘</p>
+    <div class="row-end"><button class="pill solid" data-act="unitread" data-u="${esc(u.key)}" data-at="${at}">從第 ${fmt(at - u.s + 1)} 條開始閱讀</button></div>
+    <div class="toc">${shown.length ? shown.map((e, k) => `<button data-act="jump" data-u="${esc(u.key)}" data-at="${e.p}" class="${k === cur ? 'cur' : ''}"><span style="padding-left:${(e.d - base) * 16}px">${esc(e.t)}</span><span>第 ${fmt(e.p - u.s + 1)} 條</span></button>`).join('')
+      : `<p class="small">這本書沒有目錄。可以從頭開始，或從上次的位置繼續。</p><button data-act="jump" data-u="${esc(u.key)}" data-at="${u.s}"><span>從頭開始</span><span>第 1 條</span></button>`}</div></div>`);
+  const c = el.querySelector('.toc .cur'); if (c) c.scrollIntoView({ block: 'center' });
+}
+function threadSheet(b, i) {
+  const u = unitOf(b, i);
+  const el = openSheet(sheetHead(`串文 · ${esc(u.t)}`) + `<div id="thr"></div><div class="end"><button class="pill" data-act="thrmore">載入更多</button> <button class="pill solid" data-act="unitread" data-u="${esc(u.key)}" data-at="${i}">從這裡順序閱讀</button></div>`);
+  el._next = i; el._u = u;
+  const more = () => { let h = ''; const to = Math.min(u.e, el._next + 10); for (let k = el._next; k < to; k++) h += postHTML(b, k, { seq: true }); el._next = to; el.querySelector('#thr').insertAdjacentHTML('beforeend', h); if (to >= u.e) el.querySelector('[data-act=thrmore]').remove(); };
+  el._more = more; more();
+}
+function noteSheet(b, i) {
+  const k = keyOf(b, i), p = b.posts[i], cur = S.st.notes[k];
+  const el = openSheet(sheetHead('寫一則筆記') + `<div class="sheet-b"><blockquote class="q">${esc((p.h ? p.h + '\n' : '') + p.x)}</blockquote>
+    <textarea class="note" id="notetx" placeholder="這段讓你想到什麼？">${esc(cur ? cur.text : '')}</textarea>
+    <div class="row-end" style="margin-top:12px">${cur ? '<button class="pill" data-act="notedel">刪除</button>' : ''}<button class="pill solid" data-act="notesave">儲存</button></div></div>`);
+  el._k = k; setTimeout(() => el.querySelector('#notetx').focus(), 50);
+}
+function importSheet() {
+  const el = openSheet(sheetHead('匯入書籍') + `<div class="sheet-b">
+    <label class="drop" id="drop"><input type="file" id="filein" accept=".epub,.txt,.pdf,.md,application/epub+zip,text/plain,application/pdf" multiple hidden>${I.cloud}<b>選擇檔案或拖到這裡</b><span>EPUB ≤ 512 MB · 文字版 PDF ≤ 80 MB · TXT ≤ 40 MB</span></label>
+    <p class="hint">目錄有編號的合集（例如「001 · 書名」「第一冊」）會自動分冊。匯入後，推薦流只會出現你自己的書。</p>
+    <div id="imp"></div>
+    <p class="lock">${I.lock}檔案在瀏覽器內解析，不會上傳到伺服器</p></div>`);
+  const drop = el.querySelector('#drop'), input = el.querySelector('#filein');
+  input.addEventListener('change', () => { if (input.files.length) importFiles([...input.files]); input.value = ''; });
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  return el;
+}
+function confirmSheet(title, body, okLabel, onOk) {
+  const el = openSheet(sheetHead(title) + `<div class="sheet-b"><p class="hint" style="margin-top:0">${body}</p><div class="row-end"><button class="pill" data-act="close">取消</button><button class="pill solid" data-act="ok">${okLabel}</button></div></div>`);
+  el._ok = onOk;
+}
+
+/* ================= import ================= */
+const LIMIT = { epub: 512, pdf: 80, txt: 40, md: 40 };
+async function importFiles(files) {
+  let el = scrim && scrim.querySelector('#imp') ? scrim.firstElementChild : importSheet();
+  const box = el.querySelector('#imp');
+  let okAny = false;
+  for (const file of files) {
+    const row = document.createElement('div'); row.className = 'st';
+    row.innerHTML = `<b>${esc(file.name)}</b><span>準備中…</span>`; box.appendChild(row);
+    const status = t => { row.lastElementChild.textContent = t; };
+    try {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (!LIMIT[ext]) throw new Error('只支援 EPUB、TXT、PDF');
+      if (file.size > LIMIT[ext] * 1048576) throw new Error(`檔案超過 ${LIMIT[ext]} MB`);
+      status('讀取中…'); await tick();
+      const book = ext === 'epub' ? await parseEpub(file, status) : ext === 'pdf' ? await parsePdf(file, status) : await parseTxt(file);
+      if (!book.posts.length) throw new Error(ext === 'pdf' ? '沒有讀到文字（可能是掃描版）' : '沒有讀到文字');
+      status('儲存中…');
+      try { await DB.put(book); } catch (e) { console.warn(e); }
+      S.books.push(book); rebuild(); okAny = true;
+      row.classList.add('ok'); status(`完成 · ${fmt(book.posts.length)} 條${book.collection ? ` · ${book.units.length} 冊` : ''}`);
+    } catch (e) {
+      console.error(e); row.classList.add('err'); status(e.message || '解析失敗');
+    }
+  }
+  if (okAny) {
+    S.seen.clear();
+    const last = S.books[S.books.length - 1];
+    S.st.lastUnit = last.id + '#0'; saveState();
+    if (scrim) { const end = document.createElement('div'); end.className = 'row-end'; end.style.marginTop = '14px'; end.innerHTML = `<button class="pill" data-act="tab" data-tab="shelf">看書架</button><button class="pill solid" data-act="tab" data-tab="foryou">開始滑</button>`; box.appendChild(end); }
+    render(false);
+  }
+}
+
+/* ================= events ================= */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act;
+  const post = t.closest('.post');
+  const b = post && S.books.find(x => x.id === post.dataset.b), i = post && +post.dataset.i;
+  const k = b && keyOf(b, i);
+  switch (act) {
+    case 'close': closeSheet(); break;
+    case 'import': if (!(scrim && scrim.querySelector('#imp'))) importSheet(); break;
+    case 'refresh': S.seen.clear(); render(); break;
+    case 'tab': closeSheet(); S.tab = t.dataset.tab; render(); break;
+    case 'like': if (S.st.likes[k]) delete S.st.likes[k]; else S.st.likes[k] = Date.now(); t.classList.toggle('on', !!S.st.likes[k]); saveState(); break;
+    case 'mark': if (S.st.marks[k]) delete S.st.marks[k]; else S.st.marks[k] = Date.now(); t.classList.toggle('on', !!S.st.marks[k]); toast(S.st.marks[k] ? '已收藏' : '已取消收藏'); saveState(); break;
+    case 'note': noteSheet(b, i); break;
+    case 'notesave': { const el = t.closest('.sheet'), v = el.querySelector('#notetx').value.trim(); if (v) S.st.notes[el._k] = { text: v, ts: Date.now() }; else delete S.st.notes[el._k]; saveState(); closeSheet(); toast(v ? '筆記已儲存' : '筆記已刪除'); refreshPost(el._k); break; }
+    case 'notedel': { const el = t.closest('.sheet'); delete S.st.notes[el._k]; saveState(); closeSheet(); toast('筆記已刪除'); refreshPost(el._k); break; }
+    case 'share': {
+      const p = b.posts[i], u = unitOf(b, i), ch = chapterOf(b, u, i);
+      const txt = `${p.h ? p.h + '\n' : ''}${p.x}\n\n——《${b.collection ? u.t : b.title}》${ch ? ' ' + ch : ''}`;
+      try { await navigator.clipboard.writeText(txt); toast('已複製這段文字'); } catch (err) { toast('瀏覽器不允許複製'); }
+      break;
+    }
+    case 'orig': closeSheet(); openSeq(unitOf(b, i), i); break;
+    case 'thread': threadSheet(b, i); break;
+    case 'thrmore': t.closest('.sheet')._more(); break;
+    case 'book': if (b) unitSheet(unitOf(b, i)); break;
+    case 'unit': { const u = S.unitByKey.get(t.dataset.u); if (u) unitSheet(u); break; }
+    case 'unitread': case 'jump': { const u = S.unitByKey.get(t.dataset.u); closeSheet(); if (u) openSeq(u, t.dataset.at != null ? +t.dataset.at : null); break; }
+    case 'earlier': loadEarlier(); break;
+    case 'ans': answerQuiz(t, b, i, k); break;
+    case 'wrongs': S.tab = 'saved'; S.savedFilter = 'wrong'; render(); break;
+    case 'sf': S.savedFilter = t.dataset.f; render(false); break;
+    case 'clearq': S.q = ''; $('#q').value = ''; S.tab = 'foryou'; render(); break;
+    case 'delbook': {
+      const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
+      confirmSheet('移除這本書？', `「${esc(bk.title)}」會從這個瀏覽器移除，相關的喜歡、收藏、筆記與進度也會一起刪除。之後可以重新匯入。`, '移除', async () => {
+        S.books = S.books.filter(x => x !== bk); await DB.del(bk.id);
+        for (const store of [S.st.likes, S.st.marks, S.st.notes, S.st.quiz]) for (const kk of Object.keys(store)) if (kk.startsWith(bk.id + ':')) delete store[kk];
+        for (const kk of Object.keys(S.st.progress)) if (kk.startsWith(bk.id + '#')) delete S.st.progress[kk];
+        if (S.st.lastUnit && S.st.lastUnit.startsWith(bk.id + '#')) S.st.lastUnit = null;
+        if (bk.sample) S.st.sampleRemoved = true;
+        saveState(); rebuild(); render(false); toast('已移除');
+      });
+      break;
+    }
+    case 'ok': { const el = t.closest('.sheet'); const fn = el._ok; closeSheet(); if (fn) fn(); break; }
+  }
+});
+function refreshPost(k) {
+  const r = parseKey(k); if (!r) return;
+  document.querySelectorAll(`#feed .post:not(.quiz)[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"]`).forEach(el => {
+    const seq = el.classList.contains('seq'), reply = el.classList.contains('reply');
+    el.outerHTML = postHTML(r.b, r.i, { seq, reply, showNote: S.tab === 'saved', q: reply ? el.dataset.q : S.tab === 'search' ? S.q : '' });
+  });
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; render(); }));
+$('#composer').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; S.q = q; S.tab = 'search'; render(); });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#q').value = ''; $('#q').blur(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && scrim) closeSheet(); });
+window.addEventListener('scroll', throttle(() => { checkMore(); trackSeq(); }, 120), { passive: true });
+window.addEventListener('resize', throttle(checkMore, 200));
+// page-wide drag & drop
+let dragN = 0; const cover = $('#dragcover');
+window.addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { dragN++; cover.classList.add('on'); } });
+window.addEventListener('dragleave', () => { dragN = Math.max(0, dragN - 1); if (!dragN) cover.classList.remove('on'); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; cover.classList.remove('on'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) importFiles(fs); });
+
+/* ================= boot ================= */
+(async function boot() {
+  await DB.open();
+  const [books, st] = await Promise.all([DB.books(), DB.get('state')]);
+  if (st) S.st = Object.assign(S.st, st);
+  S.books = (books || []).filter(b => b && Array.isArray(b.posts));
+  if (!S.books.length && !S.st.sampleRemoved) { const s = sampleBook(); S.books.push(s); DB.put(s).catch(() => {}); }
+  rebuild();
+  render();
+})();
+// installed-app support (PWA): offline cache, and ask the browser not to evict imported books
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});   // refused inside sandboxed frames: that's fine
+}
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) { try { navigator.storage?.persist?.().catch(() => {}); } catch (e) {} }
+</script>
+</body>
+</html>
