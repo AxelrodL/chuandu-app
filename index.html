@@ -108,6 +108,11 @@ input,textarea{font:inherit;color:inherit}
 .opt em{font-style:normal;font-size:13px;font-weight:600;flex:none}
 .quiz.done .opt{cursor:default}
 .quiz.done .opt:hover{background:none}
+.opt.sel{border-color:var(--fg);background:var(--raise)}
+.opt.sel em{color:var(--fg)}
+.qsend{display:block;margin:8px 0 2px;padding:8px 22px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:14px;font-weight:600}
+.qsend:disabled{opacity:.35}
+.quiz.done .qsend{display:none}
 .opt.right{border-color:#3fb37f}
 .opt.right i{width:100%;background:color-mix(in srgb,#3fb37f 20%,transparent)}
 .opt.right em{color:#3fb37f}
@@ -115,6 +120,13 @@ input,textarea{font:inherit;color:inherit}
 .opt.wrong em{color:var(--accent)}
 .quiz.done .opt:not(.right):not(.wrong){color:var(--mute)}
 .qfoot{font-size:13px;color:var(--mute);padding:6px 0 4px}
+.opt .lt{flex:none;color:var(--mute);margin-right:2px}
+.bq .text{margin-top:4px}
+.bexp .exp{margin:6px 0 4px;font-size:15px;line-height:1.7;color:var(--fg2)}
+.bexp .exp p{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bexp .exp p.em{color:var(--fg);font-weight:600}
+.bexp .exp p b{margin-right:4px}
+.bexp .ansl{font-size:14px;font-weight:600;color:#3fb37f;margin-top:2px}
 .quiz.done{border-bottom:0;padding-bottom:4px}
 .mynote{margin:4px 0 6px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--raise);border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;color:var(--fg2);white-space:pre-wrap}
 
@@ -312,6 +324,7 @@ function chunk(paras, breaks) {
   let buf = [], len = 0, head = null;
   const flush = () => { if (buf.length || head) posts.push(head ? { h: head, x: buf.join('\n') } : { x: buf.join('\n') }); buf = []; len = 0; head = null; };
   paras.forEach((p, i) => {
+    if (p.q) { flush(); p2p[i] = posts.length; posts.push({ x: p.x, q: p.q }); return; }   // a question is always one post
     if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
     if (breaks.has(i) || p.h) flush();
     p2p[i] = posts.length;
@@ -498,6 +511,41 @@ function decodeSmart(buf) {
   return new TextDecoder(best).decode(buf);
 }
 const HEAD_RE = /^\s*(第\s*[0-9０-９零〇一二三四五六七八九十百千萬万两兩]+\s*[章回節节卷部篇集幕]|序章|序言|序(?=\s|$)|楔子|引子|前言|後記|后记|尾聲|尾声|終章|终章|番外|附錄|附录|chapter\s+[\divxlc]+|part\s+[\divxlc]+|book\s+[\divxlc]+)(?![。，,.])/i;
+// A multiple-choice question in a TXT, one block per question:
+//   [題] Q13 | 108 司律一試綜㈡ 80
+//   關於合意管轄，下列敘述，何者正確？
+//   (A) …            ← options; a line without a letter continues the previous one
+//   [答] D           ← one letter, or several (A,C)
+//   [解] (A)錯。…    ← explanation; (A)… lines are tied to that option
+//   [/題]
+const QSTART = /^\s*\[題\]\s*(.*)$/, QEND = /^\s*\[\/題\]\s*$/, QOPT = /^\s*[(（]([A-H])[)）]\s*(.*)$/;
+function parseQ(head, body) {
+  const [n, ...src] = head.split(/\s*[|｜]\s*/);
+  const q = { n: n.trim(), src: src.join(' | ').trim(), stem: '', opts: [], ans: [], exp: [] };
+  let sec = 'stem';
+  const add = (t, sep = '') => {
+    if (sec === 'stem') q.stem += (q.stem ? sep : '') + t;
+    else if (sec === 'opt') q.opts[q.opts.length - 1] += t;
+    else if (sec === 'exp') { const e = q.exp[q.exp.length - 1]; if (e) e.t += (sep && e.o == null ? sep : '') + t; else q.exp.push({ o: null, t }); }
+  };
+  for (let l of body) {
+    l = l.trim(); if (!l) continue;
+    let m;
+    if ((m = l.match(/^\[答\]\s*(.*)$/))) { q.ans = [...m[1].toUpperCase().matchAll(/[A-H]/g)].map(x => x[0].charCodeAt(0) - 65); sec = 'ans'; continue; }
+    if ((m = l.match(/^\[解\]\s*(.*)$/))) { sec = 'exp'; l = m[1]; if (!l) continue; }
+    m = l.match(QOPT);
+    if (sec === 'exp') {
+      if (!m) { add(l, '\n'); continue; }
+      const e = { o: m[1].charCodeAt(0) - 65, t: m[2] }, m2 = m[2].match(/^[(（]([A-H])[)）]\s*(.*)$/);   // "(A)(B)對。" covers two options
+      if (m2) { e.o2 = m2[1].charCodeAt(0) - 65; e.t = m2[2]; }
+      q.exp.push(e); continue;
+    }
+    if (m && (sec === 'stem' || sec === 'opt')) { q.opts.push(m[2]); sec = 'opt'; continue; }
+    add(l, '\n');
+  }
+  q.ans = q.ans.filter(a => a < q.opts.length);
+  return q.stem && q.opts.length >= 2 && q.ans.length ? q : null;
+}
 async function parseTxt(file) {
   const text = decodeSmart(new Uint8Array(await file.arrayBuffer())).replace(/^﻿/, '');
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -517,7 +565,12 @@ async function parseTxt(file) {
     paras.push({ x, h });
   };
   if (blocks) { let cur = []; for (const l of lines) { if (l.trim()) cur.push(l.trim()); else if (cur.length) { push(cur.join(' ')); cur = []; } } if (cur.length) push(cur.join(' ')); }
-  else for (const l of lines) push(l);
+  else for (let n = 0; n < lines.length; n++) {
+    const m = lines[n].match(QSTART);
+    if (!m) { push(lines[n]); continue; }
+    const body = []; while (++n < lines.length && !QEND.test(lines[n])) body.push(lines[n]);
+    const q = parseQ(m[1], body); if (q) paras.push({ x: q.stem + '\n' + q.opts.map((o, j) => `(${'ABCDEFGH'[j]}) ${o}`).join('\n'), h: false, q });
+  }
   return buildBook({ title: file.name.replace(/\.[^.]+$/, ''), paras, toc });
 }
 
@@ -593,6 +646,7 @@ function sampleBook() {
 function rebuild() {
   S.units = []; S.unitByKey = new Map(); S.terms = new Map();
   for (const b of S.books) {
+    b._qs = []; b.posts.forEach((p, i) => { if (p.q) b._qs.push(i); });
     b._units = b.units.map((u, idx) => {
       const m = u.t.match(/^\s*([0-9０-９]{1,4})/);
       const o = { key: b.id + '#' + idx, book: b, idx, t: u.t, s: u.s, e: u.e,
@@ -625,6 +679,7 @@ const nameHTML = (b, u) => b.collection
   : `<b>${esc(b.title)}</b>`;
 function postHTML(b, i, o = {}) {
   const p = b.posts[i]; if (!p) return '';
+  if (p.q) return qPostHTML(b, i, o);
   const u = unitOf(b, i), k = keyOf(b, i), ch = chapterOf(b, u, i);
   const liked = !!S.st.likes[k], marked = !!S.st.marks[k], note = S.st.notes[k];
   const name = nameHTML(b, u);
@@ -701,7 +756,7 @@ function renderForYou() {
     let h = '';
     for (let n = 0; n < 8; n++) {
       const r = pickOne(); if (r) h += postHTML(r.b, r.i);
-      if (++S.fyN % 6 === 0) { const z = quizPick(); if (z) h += quizHTML(z); }   // a review question every 6 posts
+      if (++S.fyN % 6 === 0) { const z = quizPick(); if (z) h += zHTML(z); }   // a review question every 6 posts
     }
     feed.insertAdjacentHTML('beforeend', h); return true;
   });
@@ -780,7 +835,7 @@ function renderSaved() {
   const list = [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => parseKey(k)).filter(Boolean);
   const chip = (id, t) => `<button class="chip" data-act="sf" data-f="${id}" aria-pressed="${f === id}">${t}</button>`;
   feed.innerHTML = `<div class="chips">${chip('all', '全部')}${chip('marks', '收藏')}${chip('likes', '喜歡')}${chip('notes', '筆記')}${chip('wrong', '答錯')}</div>` +
-    (list.length ? '' : f === 'wrong' ? `<div class="empty"><b>沒有答錯的題目</b>在「複習」或動態裡答錯的填空題，原文段落會收在這裡。</div>` : `<div class="empty"><b>這裡還沒有東西</b>在任何一則書摘按愛心、書籤或寫筆記，就會收進來。</div>`);
+    (list.length ? '' : f === 'wrong' ? `<div class="empty"><b>沒有答錯的題目</b>在「複習」或動態裡答錯的選擇題、填空題，會收在這裡。</div>` : `<div class="empty"><b>這裡還沒有東西</b>在任何一則書摘按愛心、書籤或寫筆記，就會收進來。</div>`);
   let n = 0;
   setLoader(list.length ? () => { let h = ''; const to = Math.min(list.length, n + 15); for (; n < to; n++) h += postHTML(list[n].b, list[n].i, { showNote: true }); feed.insertAdjacentHTML('beforeend', h); return n < list.length; } : null);
 }
@@ -877,7 +932,7 @@ function numQuiz(full) {
   return { ans: n + m[2], opts: shuffle([n, ...alt].map(v => v + m[2])), at: m.index, len: m[0].length };
 }
 function makeQuiz(b, i) {
-  const p = b.posts[i]; if (!p) return null;
+  const p = b.posts[i]; if (!p || p.q) return null;
   const full = fullText(p); if (full.length < 30) return null;
   if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
   const T = termTable(b, unitOf(b, i)), c = new Map();
@@ -904,6 +959,7 @@ function quizPick(range, allowRandom = false) {
     return null;
   }
   const own = ownBooks().length > 0, src = [];
+  const bq = bookQuestion(own); if (bq) return bq;
   const add = (k, w, why) => { const r = parseKey(k); if (r && r.i < r.b.posts.length && (!own || !r.b.sample)) src.push({ ...r, k, w, why }); };
   for (const k in S.st.quiz) if (S.st.quiz[k].last === false) add(k, 6, '上次答錯的段落');
   for (const k in S.st.likes) add(k, 2, '你按過喜歡的段落');
@@ -921,6 +977,85 @@ function quizPick(range, allowRandom = false) {
   if (!allowRandom) return null;
   for (let t = 0; t < 10; t++) { const r = pickOne(); const q = r && makeQuiz(r.b, r.i); if (q) return { ...r, q, why: '書中隨機一段' }; }
   return null;
+}
+// real questions from the book (題庫) beat generated blanks: wrong ones first, then ones not done yet
+function bookQuestion(own) {
+  const list = [], DAY = 864e5, now = Date.now();
+  for (const b of S.books) {
+    if (own && b.sample) continue;
+    for (const i of b._qs || []) {
+      const k = keyOf(b, i), r = S.st.quiz[k];
+      const [w, why] = !r ? [3, '還沒做過的題目'] : r.last === false ? [8, '上次答錯的題目'] : [now - r.ts > DAY * 3 ? 1 : 0.1, '做對過的題目再練一次'];
+      if (!S.qseen.has(k)) list.push({ b, i, k, w, why });
+    }
+  }
+  if (!list.length || Math.random() > 0.85) return null;   // keep a few fill-in blanks in the mix
+  let total = list.reduce((a, x) => a + x.w, 0), r = Math.random() * total, j = 0;
+  while (j < list.length - 1 && r > list[j].w) { r -= list[j].w; j++; }
+  S.qseen.add(list[j].k);
+  return { b: list[j].b, i: list[j].i, book: true, why: list[j].why };
+}
+const zHTML = z => z.book ? qPostHTML(z.b, z.i, { why: z.why }) : quizHTML(z);
+const LET = 'ⒶⒷⒸⒹⒺⒻⒼⒽ';
+function qPostHTML(b, i, o = {}) {
+  const q = b.posts[i].q, u = unitOf(b, i), k = keyOf(b, i), ch = chapterOf(b, u, i), rec = S.st.quiz[k], note = S.st.notes[k];
+  const idx = o.seq ? `<span class="idx">#${i - u.s + 1}</span>` : '';
+  const lead = [q.n, q.src, o.why].filter(Boolean).map(esc).join(' · ');
+  return `<article class="post quiz bq${o.seq ? ' seq' : ''}" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}">
+  <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div></div>
+  <div class="body">
+    <div class="meta">${nameHTML(b, u)}<span class="tag">題目</span><span class="ch">${esc(ch)}</span>${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
+    ${lead ? `<div class="qlead">${lead}</div>` : ''}
+    <div class="text">${hl(q.stem, o.q)}</div>
+    <div class="poll">${q.opts.map((t, n) => `<button class="opt" data-act="bans" data-o="${n}"><i></i><span><b class="lt">${LET[n]}</b> ${hl(t, o.q)}</span><em></em></button>`).join('')}</div>
+    ${q.ans.length > 1 ? '<button class="qsend" data-act="bsend" disabled>送出</button>' : ''}
+    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次` : q.ans.length > 1 ? '多選題：選好所有正確的選項再按送出' : '選一個答案，解析會接在下面'}</div>
+    ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
+    <div class="acts">
+      <button class="act ic like${S.st.likes[k] ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
+      <button class="act ic note${note ? ' on' : ''}" data-act="note" aria-label="寫筆記">${I.bubble}</button>
+      <button class="act ic mark${S.st.marks[k] ? ' on' : ''}" data-act="mark" aria-label="收藏">${I.mark}</button>
+      <button class="act ic" data-act="share" aria-label="複製">${I.send}</button>
+      ${o.seq ? '' : '<button class="orig" data-act="orig">讀原文 ›</button>'}
+    </div>
+  </div>
+</article>`;
+}
+function answerBook(btn, b, i, k, send) {
+  const el = btn.closest('.quiz'); if (!el || el.classList.contains('done')) return;
+  const q = b.posts[i].q;
+  if (q.ans.length > 1 && !send) {   // multiple answers: tap to toggle, then 送出
+    btn.classList.toggle('sel'); btn.querySelector('em').textContent = btn.classList.contains('sel') ? '已選' : '';
+    el.querySelector('.qsend').disabled = !el.querySelector('.opt.sel'); return;
+  }
+  const picks = send ? [...el.querySelectorAll('.opt')].map((o, n) => o.classList.contains('sel') ? n : -1).filter(n => n >= 0) : [+btn.dataset.o];
+  const ok = picks.length === q.ans.length && picks.every(n => q.ans.includes(n));
+  const rec = S.st.quiz[k] || (S.st.quiz[k] = { n: 0, ok: 0 });
+  rec.n++; if (ok) rec.ok++; rec.last = ok; rec.ts = Date.now(); saveState();
+  el.classList.add('done'); if (!ok) el.classList.add('miss');
+  el.querySelectorAll('.opt').forEach((o, n) => {
+    o.disabled = true;
+    o.classList.remove('sel');
+    if (q.ans.includes(n)) { o.classList.add('right'); o.querySelector('em').textContent = picks.includes(n) ? '✓ 選對了' : '✓ 正確答案'; }
+    else if (picks.includes(n)) { o.classList.add('wrong'); o.querySelector('em').textContent = '✗ 你的選擇'; }
+  });
+  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · 這題答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  el.insertAdjacentHTML('afterend', expHTML(b, i, picks));
+}
+function expHTML(b, i, picks) {
+  const q = b.posts[i].q, u = unitOf(b, i);
+  const lines = q.exp.map(e => {
+    const os = e.o == null ? [] : e.o2 == null ? [e.o] : [e.o, e.o2];
+    return `<p${os.some(o => picks.includes(o) || q.ans.includes(o)) ? ' class="em"' : ''}>${os.length ? `<b>${os.map(o => LET[o] || '').join('')}</b>` : ''}${esc(e.t)}</p>`;
+  }).join('');
+  return `<article class="post seq qz bexp" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}">
+  <div class="rail"><span class="av">${esc(u.badge)}</span><div class="ln"></div></div>
+  <div class="body">
+    <div class="meta">${nameHTML(b, u)}<span class="tag">解析</span><span class="ch"></span></div>
+    <div class="ansl">答案 ${q.ans.map(n => LET[n]).join('')}</div>
+    <div class="exp">${lines || '<p>（書上沒有附解析）</p>'}</div>
+  </div>
+</article>`;
 }
 function quizHTML({ b, i, q, why }) {
   const u = unitOf(b, i), ch = chapterOf(b, u, i), rec = S.st.quiz[keyOf(b, i)], full = fullText(b.posts[i]);
@@ -953,10 +1088,13 @@ function renderReview() {
   if (!S.units.length) { feed.innerHTML = emptyHTML(); setLoader(null); return; }
   const recs = Object.values(S.st.quiz), n = recs.reduce((a, r) => a + r.n, 0), ok = recs.reduce((a, r) => a + r.ok, 0);
   const wrong = recs.filter(r => r.last === false).length;
-  feed.innerHTML = `<div class="sec-h"><h2>複習<small>從你讀過、喜歡、收藏與答錯的段落出填空題${n ? ` · 共答 ${fmt(n)} 題 · 答對 ${Math.round(ok / n * 100)}%` : ''}</small></h2>${wrong ? `<button class="pill" data-act="wrongs">答錯 ${fmt(wrong)}</button>` : ''}</div>`;
+  const own = ownBooks().length > 0; let qt = 0, qd = 0;
+  for (const b of S.books) if (!own || !b.sample) for (const i of b._qs || []) { qt++; if (S.st.quiz[keyOf(b, i)]) qd++; }
+  const bank = qt ? ` · 題庫已做 ${fmt(qd)} / ${fmt(qt)} 題` : '';
+  feed.innerHTML = `<div class="sec-h"><h2>複習<small>${qt ? '書中的選擇題優先，答錯的會一再出現' : '從你讀過、喜歡、收藏與答錯的段落出填空題'}${bank}${n ? ` · 共答 ${fmt(n)} 次 · 答對 ${Math.round(ok / n * 100)}%` : ''}</small></h2>${wrong ? `<button class="pill" data-act="wrongs">答錯 ${fmt(wrong)}</button>` : ''}</div>`;
   let misses = 0;
   setLoader(() => {
-    let h = ''; for (let c = 0; c < 4; c++) { const z = quizPick(null, true); if (z) h += quizHTML(z); }
+    let h = ''; for (let c = 0; c < 4; c++) { const z = quizPick(null, true); if (z) h += zHTML(z); }
     if (!h && ++misses > 2) return false;
     feed.insertAdjacentHTML('beforeend', h); return true;
   }, '<div>這些段落暫時出不了題目，多讀幾段再回來。</div>');
@@ -1086,6 +1224,8 @@ document.addEventListener('click', async e => {
     case 'unitread': case 'jump': { const u = S.unitByKey.get(t.dataset.u); closeSheet(); if (u) openSeq(u, t.dataset.at != null ? +t.dataset.at : null); break; }
     case 'earlier': loadEarlier(); break;
     case 'ans': answerQuiz(t, b, i, k); break;
+    case 'bans': answerBook(t, b, i, k); break;
+    case 'bsend': answerBook(t, b, i, k, true); break;
     case 'wrongs': S.tab = 'saved'; S.savedFilter = 'wrong'; render(); break;
     case 'sf': S.savedFilter = t.dataset.f; render(false); break;
     case 'clearq': S.q = ''; $('#q').value = ''; S.tab = 'foryou'; render(); break;
@@ -1106,7 +1246,8 @@ document.addEventListener('click', async e => {
 });
 function refreshPost(k) {
   const r = parseKey(k); if (!r) return;
-  document.querySelectorAll(`#feed .post:not(.quiz)[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"]`).forEach(el => {
+  document.querySelectorAll(`#feed .bq[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"] [data-act=note]`).forEach(el => el.classList.toggle('on', !!S.st.notes[k]));
+  document.querySelectorAll(`#feed .post:not(.quiz):not(.bexp)[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"]`).forEach(el => {
     const seq = el.classList.contains('seq'), reply = el.classList.contains('reply');
     el.outerHTML = postHTML(r.b, r.i, { seq, reply, showNote: S.tab === 'saved', q: reply ? el.dataset.q : S.tab === 'search' ? S.q : '' });
   });
