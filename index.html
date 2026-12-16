@@ -126,6 +126,8 @@ input,textarea{font:inherit;color:inherit}
 .bexp .exp p{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .bexp .exp p.em{color:var(--fg);font-weight:600}
 .bexp .exp p b{margin-right:4px}
+.bexp .exp p.fn{font-size:13px;line-height:1.6;color:var(--mute);border-top:1px solid var(--line2);padding-top:6px;margin-top:8px}
+.bexp .exp p.fn + p.fn{border-top:0;padding-top:0;margin-top:0}
 .bexp .ansl{font-size:14px;font-weight:600;color:#3fb37f;margin-top:2px}
 .quiz.done{border-bottom:0;padding-bottom:4px}
 .mynote{margin:4px 0 6px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--raise);border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;color:var(--fg2);white-space:pre-wrap}
@@ -535,6 +537,7 @@ function parseQ(head, body) {
     if ((m = l.match(/^\[解\]\s*(.*)$/))) { sec = 'exp'; l = m[1]; if (!l) continue; }
     m = l.match(QOPT);
     if (sec === 'exp') {
+      if (!m && /^註/.test(l)) { q.exp.push({ o: null, t: l, note: true }); continue; }   // footnote of the book
       if (!m) { add(l, '\n'); continue; }
       const e = { o: m[1].charCodeAt(0) - 65, t: m[2] }, m2 = m[2].match(/^[(（]([A-H])[)）]\s*(.*)$/);   // "(A)(B)對。" covers two options
       if (m2) { e.o2 = m2[1].charCodeAt(0) - 65; e.t = m2[2]; }
@@ -1046,6 +1049,7 @@ function expHTML(b, i, picks) {
   const q = b.posts[i].q, u = unitOf(b, i);
   const lines = q.exp.map(e => {
     const os = e.o == null ? [] : e.o2 == null ? [e.o] : [e.o, e.o2];
+    if (e.note) return `<p class="fn">${esc(e.t)}</p>`;
     return `<p${os.some(o => picks.includes(o) || q.ans.includes(o)) ? ' class="em"' : ''}>${os.length ? `<b>${os.map(o => LET[o] || '').join('')}</b>` : ''}${esc(e.t)}</p>`;
   }).join('');
   return `<article class="post seq qz bexp" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}">
