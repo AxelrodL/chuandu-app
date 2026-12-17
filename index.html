@@ -379,7 +379,7 @@ function chunk(paras, breaks) {
   flush();
   return { posts, p2p };
 }
-const NUM_RE = /^\s*(?:[0-9０-９]{1,4}|[一二三四五六七八九十百]{1,4}|第\s*[0-9０-９一二三四五六七八九十百]+\s*[冊册卷部本])\s*[·・．.\-—、:：\s]/;
+const NUM_RE = /^\s*(?:[0-9０-９]{1,4}|[一二三四五六七八九十百]{1,4}|第\s*[0-9０-９一二三四五六七八九十百]+\s*[冊册卷部本])\s*[·・．.\-—、:：\s](?![0-9０-９])/;   // not 1-1 公司社會責任 (a section number)
 function buildBook({ title, author = '', paras, toc, sample = false, id }) {
   const breaks = new Set(toc.map(e => e.pi).filter(x => x != null));
   const { posts, p2p } = chunk(paras, breaks);
@@ -764,15 +764,17 @@ const ownBooks = () => S.books.filter(b => !b.sample);
 // One topic page then shows what every book says about it, and how it is tested.
 const TP_PRE = /^(是否|得否|有無|本件|針對|關於|就|究應|應否|可否|如何|我國|適用|成立)/;
 const TP_SUF = /(之適用|之解釋論|之解釋|之判斷|之審查|之認定|是否合法|之定性|之問題|問題|之爭議|爭議|探討|之審理|之可否|之要件|之許可性|許可性|之合法性)$/;
-const TP_LABEL = /(?:^|\n|。|[（(])\s*(?:[0-9０-９]+\s*[.、．]\s*)?爭點(?:方向)?(?:探討)?\s*[：:]\s*([^\n。？?]{2,60})(?=[。？?\n）)]|$)/g;   // 1.爭點方向探討：… /（爭點方向探討：… / 。爭點：…
-const tpClean = s => s.replace(/[（(][^）)]*[）)]/g, '').replace(/^\s*(?:chapter\s*[0-9]+|爭點\s*[0-9０-９]+|第\s*[一二三四五六七八九十百0-9０-９]+\s*[章節節編篇]|[壹貳參肆伍陸柒捌玖拾]+\s*[、．.]|[0-9０-９]+\s*[.、．]|[（(][0-9０-９一二三四五六七八九十]+[）)])\s*/i, '').trim();
+const TP_LABEL = /(?:^|\n|。|[（(])\s*(?:[0-9０-９]+\s*[.、．]\s*)?爭點(?:方向|意識)?(?:探討)?\s*[：:]\s*([^\n。？?]{2,60})(?=[。？?\n）)]|$)/g;   // 1.爭點方向探討：… /（爭點方向探討：… / 。爭點：…
+const tpClean = s => s.replace(/[（(][^）)]*[）)]/g, '').replace(/^\s*(?:chapter\s*[0-9]+|爭點\s*[0-9０-９]+|[QＱ]\s*[0-9０-９]+|[0-9０-９]{1,2}\s*-\s*[0-9０-９]{1,2}|第\s*[一二三四五六七八九十百0-9０-９]+\s*[章節節編篇]|[壹貳參肆伍陸柒捌玖拾]+\s*[、．.]|[0-9０-９]+\s*[.、．]|[（(][0-9０-９一二三四五六七八九十]+[）)])\s*/i, '').trim();
 const tpKey = s => s.replace(/之|\s/g, '');
+// words every chapter uses (審理、類型、判斷標準) and the names of whole laws (公司法) are too broad to be an issue
+const TP_STOP = /^(?:審判|審理|認定|規範|類型|種類|判斷標準|判斷|意義|概念|要件|效力|程序|性質|概論|概說|簡介|定義|範圍|實務|學說|原則|例外|方法|處理|區別|比較|體系|總則|總論|各論|導論|結論|案例|題型|補充|附錄|.{1,5}(?<![方辦])法)$/;
 function tpSegs(t, fromToc) {
   const out = [], parts = tpClean(t).split(/[、，,；;&＆／\/]|及(?!於)|與|暨/);
   for (let s of parts) {
     s = tpClean(s); let prev;
     do { prev = s; s = s.replace(TP_PRE, '').replace(TP_SUF, '').trim(); } while (s !== prev);
-    if (s.length < (fromToc && parts.length === 1 ? 2 : 3) || s.length > 12 || /^第.審$/.test(s)) continue;   // 反訴 as a heading, not 期日 out of 期日及期間
+    if (s.length < (fromToc && parts.length === 1 ? 2 : 3) || s.length > 12 || /^第.審$/.test(s) || TP_STOP.test(s)) continue;   // 反訴 as a heading, not 期日 out of 期日及期間
     if (/[甲乙丙丁戊A-Za-z0-9０-９「」『』《》〈〉“”"？?。：:]|本文|條|是否|如何|有無|應否|得否|究屬|演習|說明|地圖|目錄|前言|作答/.test(s) || /^[該本應]/.test(s) || /[之的涉為與及或和在於對最所]$/.test(s) || /^[而但若又此故因並且於]/.test(s)) continue;
     out.push(s);
   }
@@ -801,6 +803,8 @@ function topicIndex() {
     topics.push({ k, name, posts: [], m: 0, toc: fromToc.has(k) });
   }
   const byKey = new Map(topics.map(t => [t.k, t]));
+  const first2 = new Map();   // topics by their first two characters: each post is read once, not once per topic
+  for (const t of topics) { const c = t.k.charCodeAt(0) * 65536 + t.k.charCodeAt(1); let a = first2.get(c); if (!a) first2.set(c, a = []); a.push(t); }
   const tags = new Map();   // book → per post: [topics it mentions or sits under, the heading's topic]
   for (const b of books) {
     const T = b.toc, stack = [], per = []; let ti = 0, sec = null;
@@ -811,8 +815,14 @@ function topicIndex() {
         const e = stack[stack.length - 1]; sec = null;
         if (e) for (const s of tpSegs(e.t, true)) { const t = byKey.get(tpKey(s)); if (t) { sec = t; break; } }
       }
-      const p = b.posts[i], nt = tpText(p), body = p.h ? tpKey(p.x) : nt, hit = [];
-      for (const t of topics) if (t === sec || nt.includes(t.k)) { hit.push(t); t.posts.push([b, i]); if (body.includes(t.k)) t.m++; }
+      const p = b.posts[i], nt = tpText(p), hit = [], inBody = new Set();
+      const b0 = p.h ? tpKey(p.h).length : 0, b1 = p.h ? b0 + tpKey(p.x).length : nt.length;   // the post's own text, not its heading
+      if (sec) hit.push(sec);
+      for (let j = 0; j < nt.length - 1; j++) {
+        const a = first2.get(nt.charCodeAt(j) * 65536 + nt.charCodeAt(j + 1)); if (!a) continue;
+        for (const t of a) if (nt.startsWith(t.k, j)) { if (!hit.includes(t)) hit.push(t); if (j >= b0 && j + t.k.length <= b1) inBody.add(t); }
+      }
+      for (const t of hit) { t.posts.push([b, i]); if (inBody.has(t)) t.m++; }
       per.push({ hit, sec });
     }
     tags.set(b, per);
@@ -820,7 +830,7 @@ function topicIndex() {
   // keep issues the text keeps coming back to (not a heading nothing else mentions, such as 前言),
   // but not words that are in every other post (法院、當事人)
   const N = books.reduce((a, b) => a + b.posts.length, 0);
-  const list = topics.filter(t => t.m >= (t.toc ? 3 : 5) && t.posts.length <= N * 0.12), keep = new Set(list);
+  const list = topics.filter(t => t.m >= (t.toc ? 3 : 5) && t.posts.length <= N * (t.k.length <= 2 ? 0.03 : 0.12)), keep = new Set(list);   // 期間 is everywhere
   for (const b of books) b._tp = tags.get(b).map(({ hit, sec }) => {
     const h = hit.filter(t => keep.has(t));
     const spec = h.filter(t => !h.some(o => o !== t && o.k.length > t.k.length && o.k.includes(t.k)));   // 國際審判管轄權 over 管轄權
