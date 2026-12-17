@@ -350,6 +350,8 @@ function chunk(paras, breaks) {
     pic = -1;
     if (p.q) { flush(); p2p[i] = posts.length; posts.push({ x: p.x, q: p.q }); return; }   // a question is always one post
     if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
+    // a chapter heading right before a section heading: one post with both, not a post with only a title
+    if (p.h && head && !buf.length && p.x.length <= 80) { head += '\n' + p.x; p2p[i] = posts.length; return; }
     if (breaks.has(i) || p.h) flush();
     p2p[i] = posts.length;
     if (p.h && p.x.length <= 80) { head = p.x; return; }
