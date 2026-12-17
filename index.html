@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>串讀：像滑動態一樣讀書</title>
 <meta name="claude:search" content="串讀是一個把電子書變成社群貼文流的閱讀器。匯入 EPUB、TXT 或文字版 PDF 後，書會在瀏覽器內被切成一則則短貼文，可以像滑動態一樣隨機推薦、順序閱讀、按讚、收藏與寫筆記，並從讀過的段落出投票式填空題複習。深色、單欄的動態牆介面，附目錄、搜尋與閱讀進度。">
 <link rel="manifest" href="manifest.json">
@@ -30,7 +30,8 @@
   :root{--bg:#f2f2f2;--panel:#fff;--raise:#f6f6f6;--line:#e6e6e6;--line2:#d6d6d6;--fg:#0b0b0b;--fg2:#33363a;--mute:#80848a;--hl:#ffe08a;color-scheme:light}
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+*{touch-action:pan-x pan-y}
+html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 input,textarea{font:inherit;color:inherit}
 .ic{display:inline-flex;align-items:center;justify-content:center}
@@ -1365,6 +1366,9 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 $('#composer').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; S.q = q; S.tab = 'search'; render(); });
 $('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#q').value = ''; $('#q').blur(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && scrim) closeSheet(); });
+// Like Threads: scroll only, never zoom. iOS ignores user-scalable=no, so stop pinch gestures here (touch-action in the CSS stops double-tap zoom).
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 window.addEventListener('scroll', throttle(() => { checkMore(); trackSeq(); }, 120), { passive: true });
 window.addEventListener('resize', throttle(checkMore, 200));
 // page-wide drag & drop
