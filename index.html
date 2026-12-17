@@ -167,6 +167,17 @@ input,textarea{font:inherit;color:inherit}
 .unit .tt b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .unit .tt span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .group{border-bottom:1px solid var(--line);padding-bottom:8px}
+.topics{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.topic{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line2);border-radius:999px;padding:3px 10px 3px 8px;font-size:13px;line-height:1.35;color:var(--fg2);background:var(--raise)}
+.topic::before{content:'';width:12px;height:12px;flex:none;background:currentColor;opacity:.75;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 3 7 21M17 3l-2 18M4 8.5h17M3 15.5h17'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 3 7 21M17 3l-2 18M4 8.5h17M3 15.5h17'/%3E%3C/svg%3E") center/contain no-repeat}
+.topic[aria-current=true]{color:var(--fg);border-color:var(--fg2)}
+.tphead{padding:18px 20px 4px}
+.tphead .back{font-size:14px;color:var(--mute);font-weight:600;margin:0 0 10px -2px}
+.tphead h2{margin:0;font-size:24px;font-weight:800;line-height:1.25}
+.tphead small{display:block;font-size:13px;color:var(--mute);margin-top:4px}
+.tprel{display:flex;gap:6px;overflow-x:auto;padding:12px 20px 2px;scrollbar-width:none}
+.tprel::-webkit-scrollbar{display:none}
+.tprel .topic{flex:none}
 .chips{display:flex;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line);overflow-x:auto}
 .chip{border:1px solid var(--line2);border-radius:999px;padding:6px 14px;font-size:13.5px;font-weight:600;color:var(--fg2);white-space:nowrap}
 .chip[aria-pressed=true]{background:var(--fg);color:var(--panel);border-color:var(--fg)}
@@ -722,8 +733,9 @@ function sampleBook() {
 
 /* ================= units & lookups ================= */
 function rebuild() {
-  S.units = []; S.unitByKey = new Map(); S.terms = new Map();
+  S.units = []; S.unitByKey = new Map(); S.terms = new Map(); S.topics = null;
   for (const b of S.books) {
+    b._tp = null;
     b._qs = []; b.posts.forEach((p, i) => { if (p.q) b._qs.push(i); });
     b._units = b.units.map((u, idx) => {
       const m = u.t.match(/^\s*([0-9０-９]{1,4})/);
@@ -744,6 +756,94 @@ function chapterOf(b, u, i) {
 const keyOf = (b, i) => b.id + ':' + i;
 function parseKey(k) { const j = k.lastIndexOf(':'); const b = S.books.find(x => x.id === k.slice(0, j)); return b ? { b, i: +k.slice(j + 1) } : null; }
 const ownBooks = () => S.books.filter(b => !b.sample);
+
+/* ================= topics (Threads 主題標籤) ================= */
+// A topic is an issue the books name themselves: a section heading (壹、當事人適格) or an issue
+// label in the text (爭點方向探討：重複起訴禁止原則). A post belongs to a topic when its text
+// mentions it, or when it sits under that heading (a question in the 當事人適格 section).
+// One topic page then shows what every book says about it, and how it is tested.
+const TP_PRE = /^(是否|得否|有無|本件|針對|關於|就|究應|應否|可否|如何|我國|適用|成立)/;
+const TP_SUF = /(之適用|之解釋論|之解釋|之判斷|之審查|之認定|是否合法|之定性|之問題|問題|之爭議|爭議|探討|之審理|之可否|之要件|之許可性|許可性|之合法性)$/;
+const TP_LABEL = /(?:^|\n|。|[（(])\s*(?:[0-9０-９]+\s*[.、．]\s*)?爭點(?:方向)?(?:探討)?\s*[：:]\s*([^\n。？?]{2,60})(?=[。？?\n）)]|$)/g;   // 1.爭點方向探討：… /（爭點方向探討：… / 。爭點：…
+const tpClean = s => s.replace(/[（(][^）)]*[）)]/g, '').replace(/^\s*(?:chapter\s*[0-9]+|爭點\s*[0-9０-９]+|第\s*[一二三四五六七八九十百0-9０-９]+\s*[章節節編篇]|[壹貳參肆伍陸柒捌玖拾]+\s*[、．.]|[0-9０-９]+\s*[.、．]|[（(][0-9０-９一二三四五六七八九十]+[）)])\s*/i, '').trim();
+const tpKey = s => s.replace(/之|\s/g, '');
+function tpSegs(t, fromToc) {
+  const out = [], parts = tpClean(t).split(/[、，,；;&＆／\/]|及(?!於)|與|暨/);
+  for (let s of parts) {
+    s = tpClean(s); let prev;
+    do { prev = s; s = s.replace(TP_PRE, '').replace(TP_SUF, '').trim(); } while (s !== prev);
+    if (s.length < (fromToc && parts.length === 1 ? 2 : 3) || s.length > 12 || /^第.審$/.test(s)) continue;   // 反訴 as a heading, not 期日 out of 期日及期間
+    if (/[甲乙丙丁戊A-Za-z0-9０-９「」『』《》〈〉“”"？?。：:]|本文|條|是否|如何|有無|應否|得否|究屬|演習|說明|地圖|目錄|前言|作答/.test(s) || /^[該本應]/.test(s) || /[之的涉為與及或和在於對最所]$/.test(s) || /^[而但若又此故因並且於]/.test(s)) continue;
+    out.push(s);
+  }
+  return out;
+}
+const tpText = p => tpKey((p.h ? p.h + '\n' : '') + p.x + (p.q ? '\n' + p.q.exp.map(e => e.t).join('\n') : ''));
+function topicIndex() {
+  if (S.topics) return S.topics;
+  const books = ownBooks().length ? ownBooks() : S.books;
+  const names = new Map(), tocCount = new Map();   // key → {name → count}
+  const fromToc = new Set();
+  const add = (s, w) => { const k = tpKey(s); let n = names.get(k); if (!n) names.set(k, n = new Map()); n.set(s, (n.get(s) || 0) + w); if (w > 1) fromToc.add(k); };
+  for (const b of books) for (const e of b.toc) { const c = tpClean(e.t); tocCount.set(c, (tocCount.get(c) || 0) + 1); }
+  for (const b of books) {
+    for (const e of b.toc) if (tocCount.get(tpClean(e.t)) < 3) for (const s of tpSegs(e.t, true)) add(s, 2);   // 學習行程說明 under every chapter is structure, not an issue
+    for (const p of b.posts) if (!p.q) for (const m of fullText(p).matchAll(TP_LABEL)) for (const s of tpSegs(m[1], false)) add(s, 1);
+  }
+  // 重複起訴禁止原則 and 當事人恆定主義 are the same issue as 重複起訴禁止 and 當事人恆定
+  for (const k of [...names.keys()]) {
+    const m = k.match(/^(.{4,})(原則|主義|制度|論)$/);
+    if (m && names.has(m[1])) { const into = names.get(m[1]); for (const [s, c] of names.get(k)) into.set(s, (into.get(s) || 0) + c); if (fromToc.has(k)) fromToc.add(m[1]); names.delete(k); }
+  }
+  const topics = [];
+  for (const [k, n] of names) {
+    const name = [...n].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0];
+    topics.push({ k, name, posts: [], m: 0, toc: fromToc.has(k) });
+  }
+  const byKey = new Map(topics.map(t => [t.k, t]));
+  const tags = new Map();   // book → per post: [topics it mentions or sits under, the heading's topic]
+  for (const b of books) {
+    const T = b.toc, stack = [], per = []; let ti = 0, sec = null;
+    for (let i = 0; i < b.posts.length; i++) {
+      let moved = false;
+      while (ti < T.length && T[ti].p <= i) { const e = T[ti++]; stack.length = e.d; stack[e.d] = e; moved = true; }
+      if (moved) {   // only the deepest heading: a chapter title is too broad to tag every post in it
+        const e = stack[stack.length - 1]; sec = null;
+        if (e) for (const s of tpSegs(e.t, true)) { const t = byKey.get(tpKey(s)); if (t) { sec = t; break; } }
+      }
+      const p = b.posts[i], nt = tpText(p), body = p.h ? tpKey(p.x) : nt, hit = [];
+      for (const t of topics) if (t === sec || nt.includes(t.k)) { hit.push(t); t.posts.push([b, i]); if (body.includes(t.k)) t.m++; }
+      per.push({ hit, sec });
+    }
+    tags.set(b, per);
+  }
+  // keep issues the text keeps coming back to (not a heading nothing else mentions, such as 前言),
+  // but not words that are in every other post (法院、當事人)
+  const N = books.reduce((a, b) => a + b.posts.length, 0);
+  const list = topics.filter(t => t.m >= (t.toc ? 3 : 5) && t.posts.length <= N * 0.12), keep = new Set(list);
+  for (const b of books) b._tp = tags.get(b).map(({ hit, sec }) => {
+    const h = hit.filter(t => keep.has(t));
+    const spec = h.filter(t => !h.some(o => o !== t && o.k.length > t.k.length && o.k.includes(t.k)));   // 國際審判管轄權 over 管轄權
+    spec.sort((x, y) => (y === sec) - (x === sec) || x.posts.length - y.posts.length || y.k.length - x.k.length);
+    return spec.slice(0, 2);
+  });
+  return (S.topics = { list, byKey: new Map(list.map(t => [t.k, t])) });
+}
+// The index takes a moment on a big shelf, so the first screen draws without tags and gets them right after.
+function topicsOf(b, i) {
+  if (S.topics) return (b._tp && b._tp[i]) || [];
+  if (!S._tpSoon) S._tpSoon = setTimeout(() => {
+    S._tpSoon = 0; topicIndex();
+    for (const el of document.querySelectorAll('.post[data-b]')) {
+      if (el.querySelector('.topics') || (el.classList.contains('quiz') && !el.classList.contains('bq'))) continue;   // a tag would give away a fill-in blank
+      const bk = S.books.find(x => x.id === el.dataset.b); if (!bk) continue;
+      const h = topicHTML(bk, +el.dataset.i); if (!h) continue;
+      const at = el.querySelector(':scope > .body > :is(.qfoot, .mynote, .acts)');
+      if (at) at.insertAdjacentHTML('beforebegin', h);
+    }
+  }, 30);
+  return [];
+}
 
 /* ================= rendering ================= */
 // pictures in a post (a table, a figure): Blobs kept with the book, shown through object URLs
@@ -796,7 +896,7 @@ function postHTML(b, i, o = {}) {
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div>${o.seq ? '' : '<div class="mini"></div>'}</div>
   <div class="body">
     <div class="meta">${name}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
-    ${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>` : ''}${mediaHTML(p)}
+    ${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>` : ''}${mediaHTML(p)}${topicHTML(b, i)}
     ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
       <button class="act ic like${liked ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
@@ -836,6 +936,7 @@ function render(scrollTop = true) {
   else if (S.tab === 'saved') renderSaved();
   else if (S.tab === 'shelf') renderShelf();
   else if (S.tab === 'search') renderSearch();
+  else if (S.tab === 'topic') renderTopic();
 }
 
 /* ---- 為你推薦 ---- */
@@ -973,6 +1074,40 @@ function renderSearch() {
     (hits.length ? '' : `<div class="empty">找不到相符的書摘。</div>`);
   let n = 0;
   setLoader(hits.length ? () => { let h = ''; const to = Math.min(hits.length, n + 15); for (; n < to; n++) h += postHTML(hits[n].b, hits[n].i, { q }); feed.insertAdjacentHTML('beforeend', h); return n < hits.length; } : null);
+}
+
+function topicHTML(b, i) {
+  let ts = topicsOf(b, i);
+  const cur = S.tab === 'topic' && S.topics && S.topics.byKey.get(S.topic);   // on a topic page, that topic always shows, first
+  if (cur && !ts.includes(cur)) { cur.has ||= new Set(cur.posts.map(([x, j]) => keyOf(x, j))); if (cur.has.has(keyOf(b, i))) ts = [cur, ...ts].slice(0, 2); }
+  else if (cur) ts = [cur, ...ts.filter(t => t !== cur)];
+  if (!ts.length) return '';
+  return `<div class="topics">${ts.map(t => `<button class="topic" data-act="topic" data-t="${esc(t.k)}"${S.tab === 'topic' && S.topic === t.k ? ' aria-current="true"' : ''}>${esc(t.name)}</button>`).join('')}</div>`;
+}
+/* ---- 主題頁：一個爭點在每本書怎麼說、怎麼考 ---- */
+function openTopic(k) {
+  if (S.tab !== 'topic') { S.topicBack = S.tab; S.topicTrail = []; }
+  else if (S.topic !== k) S.topicTrail.push(S.topic);   // ‹ 返回 goes back through the topics you hopped between
+  S.topic = k; S.topicF = 'all'; S.tab = 'topic'; render();
+}
+function renderTopic() {
+  const T = topicIndex(), t = T.byKey.get(S.topic);
+  if (!t) { S.tab = S.topicBack || 'foryou'; return render(); }
+  const exp = t.posts.filter(([b, i]) => !b.posts[i].q), qs = t.posts.filter(([b, i]) => b.posts[i].q);
+  const books = [...new Set(t.posts.map(([b]) => b))];
+  // other issues that come up in the same posts
+  const co = new Map();
+  for (const [b, i] of t.posts) for (const o of topicsOf(b, i)) if (o !== t) co.set(o, (co.get(o) || 0) + 1);
+  const rel = [...co].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([o]) => o);
+  const f = qs.length && exp.length ? S.topicF : 'all';
+  const list = f === 'exp' ? exp : f === 'q' ? qs : [...exp, ...qs];   // what the books say first, then how it is tested
+  const chip = (id, label) => `<button class="chip" data-act="tpf" data-f="${id}" aria-pressed="${f === id}">${label}</button>`;
+  feed.innerHTML = `<div class="tphead"><button class="back" data-act="topicback">‹ 返回</button><h2>${esc(t.name)}</h2>
+    <small>${fmt(t.posts.length)} 則 · ${books.length > 1 ? `${books.length} 本書：` : ''}${books.map(b => esc(b.title)).join('、')}</small></div>` +
+    (rel.length ? `<div class="tprel">${rel.map(o => `<button class="topic" data-act="topic" data-t="${esc(o.k)}">${esc(o.name)}</button>`).join('')}</div>` : '') +
+    (qs.length && exp.length ? `<div class="chips">${chip('all', '全部')}${chip('exp', `書中解說 ${fmt(exp.length)}`)}${chip('q', `考題 ${fmt(qs.length)}`)}</div>` : '');
+  let n = 0;
+  setLoader(() => { let h = ''; const to = Math.min(list.length, n + 15); for (; n < to; n++) h += postHTML(list[n][0], list[n][1], { q: t.name }); feed.insertAdjacentHTML('beforeend', h); return n < list.length; });
 }
 
 /* ---- 複習：填空題（Threads 投票樣式） ---- */
@@ -1117,6 +1252,7 @@ function qPostHTML(b, i, o = {}) {
     <div class="text">${hl(q.stem, o.q)}</div>
     <div class="poll">${q.opts.map((t, n) => `<button class="opt" data-act="bans" data-o="${n}"><i></i><span><b class="lt">${LET[n]}</b> ${hl(t, o.q)}</span><em></em></button>`).join('')}</div>
     ${q.ans.length > 1 ? '<button class="qsend" data-act="bsend" disabled>送出</button>' : ''}
+    ${topicHTML(b, i)}
     <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次` : q.ans.length > 1 ? '多選題：選好所有正確的選項再按送出' : '選一個答案，解析會接在下面'}</div>
     ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
@@ -1338,6 +1474,9 @@ document.addEventListener('click', async e => {
     case 'bsend': answerBook(t, b, i, k, true); break;
     case 'wrongs': S.tab = 'saved'; S.savedFilter = 'wrong'; render(); break;
     case 'sf': S.savedFilter = t.dataset.f; render(false); break;
+    case 'topic': closeSheet(true); openTopic(t.dataset.t); break;
+    case 'topicback': if (S.topicTrail && S.topicTrail.length) { S.topic = S.topicTrail.pop(); S.topicF = 'all'; } else S.tab = S.topicBack || 'foryou'; render(); break;
+    case 'tpf': S.topicF = t.dataset.f; render(false); break;
     case 'clearq': S.q = ''; $('#q').value = ''; S.tab = 'foryou'; render(); break;
     case 'delbook': {
       const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
