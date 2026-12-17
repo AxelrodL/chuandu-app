@@ -130,6 +130,18 @@ input,textarea{font:inherit;color:inherit}
 .bexp .exp p.fn + p.fn{border-top:0;padding-top:0;margin-top:0}
 .bexp .ansl{font-size:14px;font-weight:600;color:#3fb37f;margin-top:2px}
 .quiz.done{border-bottom:0;padding-bottom:4px}
+.media{display:flex;gap:6px;margin:10px 0 4px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.media::-webkit-scrollbar{display:none}
+.media button{flex:none;display:block;max-width:100%;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#fff;scroll-snap-align:start;cursor:zoom-in}
+.media.many button{max-width:86%}
+.media img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain}
+.cap{font-size:12.5px;color:var(--mute);margin:2px 0 0}
+.viewer{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.97);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+.viewer .vbar{position:sticky;top:0;left:0;display:flex;justify-content:space-between;align-items:center;padding:10px 12px;color:#ddd;font-size:13px;background:rgba(0,0,0,.85);z-index:1}
+.viewer .vbar button{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:20px}
+.viewer .vimgs{margin:auto 0;padding:0 0 24px}
+.viewer img{display:block;width:100%;height:auto;background:#fff;margin:0 auto 12px;cursor:zoom-in}
+.viewer.zoom img{width:250%;max-width:none;cursor:zoom-out}
 .mynote{margin:4px 0 6px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--raise);border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;color:var(--fg2);white-space:pre-wrap}
 
 /* seq head */
@@ -325,7 +337,17 @@ function chunk(paras, breaks) {
   const posts = [], p2p = new Array(paras.length);
   let buf = [], len = 0, head = null;
   const flush = () => { if (buf.length || head) posts.push(head ? { h: head, x: buf.join('\n') } : { x: buf.join('\n') }); buf = []; len = 0; head = null; };
+  let pic = -1;   // the post the last picture went into, while nothing else came after it
   paras.forEach((p, i) => {
+    if (p.im) {
+      if (breaks.has(i)) { flush(); pic = -1; }
+      if (!p.im.length) { p2p[i] = posts.length; return; }   // a picture too small to matter (an icon, a rare glyph)
+      if (pic >= 0) { p2p[i] = pic; posts[pic].im.push(...p.im); return; }
+      const post = head ? { h: head, x: buf.join('\n') } : { x: buf.join('\n') };
+      post.im = p.im.slice(); p2p[i] = posts.length; posts.push(post); buf = []; len = 0; head = null; pic = posts.length - 1;
+      return;
+    }
+    pic = -1;
     if (p.q) { flush(); p2p[i] = posts.length; posts.push({ x: p.x, q: p.q }); return; }   // a question is always one post
     if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
     if (breaks.has(i) || p.h) flush();
@@ -364,6 +386,45 @@ function buildBook({ title, author = '', paras, toc, sample = false, id }) {
   return { id: id || 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title, author, collection: ud >= 0, ud, posts, toc: T, units, added: Date.now(), sample };
 }
 
+/* ================= pictures ================= */
+// A picture becomes {b: Blob, w, h, c: caption}. Big ones are scaled down so a book stays light on a phone.
+async function makeImage(blob, c = '') {
+  let bmp;
+  try { bmp = await createImageBitmap(blob); } catch (e) { return null; }   // not a picture the browser can draw
+  let { width: w, height: h } = bmp;
+  if (w < 64 || h < 48 || w * h < 160 * 120) { bmp.close?.(); return { skip: true }; }
+  const MAX = 1600;
+  if (w > MAX || blob.size > 700 * 1024) {
+    const k = Math.min(1, MAX / w), cv = document.createElement('canvas');
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const out = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86));
+    if (out) { blob = out; w = cv.width; h = cv.height; }
+  }
+  bmp.close?.();
+  return { b: blob, w, h, c };
+}
+function dataURLBlob(u) {
+  const m = u.match(/^data:([^;,]+)(;base64)?,(.*)$/s); if (!m) return null;
+  const raw = m[2] ? atob(m[3].replace(/\s+/g, '')) : decodeURIComponent(m[3]);
+  const a = new Uint8Array(raw.length); for (let k = 0; k < raw.length; k++) a[k] = raw.charCodeAt(k);
+  return new Blob([a], { type: m[1] });
+}
+// fill in the paragraphs that hold pictures: load(src) gives a Blob or null
+async function loadImages(paras, load, status) {
+  const list = paras.filter(p => p.im && p.im.some(m => m.src));
+  for (let n = 0; n < list.length; n++) {
+    if (n % 8 === 0) { status && status(`處理圖片 ${n + 1} / ${list.length}`); await tick(); }
+    const p = list[n], got = [];
+    for (const m of p.im) {
+      const blob = m.src ? await load(m.src) : null;
+      const im = blob && await makeImage(blob, m.c);
+      if (im && !im.skip) got.push(im);
+    }
+    p.im = got;
+  }
+}
+
 /* ================= EPUB ================= */
 const BLOCK_TAGS = 'P DIV H1 H2 H3 H4 H5 H6 LI BLOCKQUOTE PRE DT DD TD TH FIGCAPTION SECTION ARTICLE ASIDE HEADER FOOTER UL OL DL TABLE THEAD TBODY TR FIGURE NAV MAIN HR CENTER ADDRESS'.split(' ');
 const BLOCK = new Set(BLOCK_TAGS);
@@ -384,22 +445,26 @@ function textOf(n) {
   }
   return s;
 }
+const IMG_SEL = 'img,image';
+const imgSrc = n => n.getAttribute('src') || n.getAttribute('xlink:href') || n.getAttribute('href');
 function walk(el, emit, onId) {
   let inline = '';
   const flushInline = () => { const t = norm(inline); if (t) emit(t, false); inline = ''; };
+  const pics = n => { for (const m of (/^(IMG|IMAGE)$/i.test(n.tagName) ? [n] : n.querySelectorAll(IMG_SEL))) { const s = imgSrc(m); if (s) emit(null, false, { src: s, c: norm(m.getAttribute('alt') || '') }); } };
   for (const n of el.childNodes) {
     if (n.nodeType === 3) { inline += n.nodeValue; continue; }
     if (n.nodeType !== 1) continue;
     const tag = n.tagName.toUpperCase();
+    if (tag === 'IMG' || tag === 'IMAGE' || (tag === 'SVG' && n.querySelector('image'))) { flushInline(); collectIds(n, onId); pics(n); continue; }
     if (SKIP.has(tag) || SKIP.has(n.tagName)) continue;
     if (tag === 'BR') { inline += '\u2028'; continue; }
     if (BLOCK.has(tag)) {
       flushInline();
       if (n.querySelector(BLOCK_SEL)) { if (n.id) onId(n.id); walk(n, emit, onId); }
-      else { collectIds(n, onId); const t = norm(textOf(n)); if (t) emit(t, /^H[1-6]$/.test(tag)); }
+      else { collectIds(n, onId); const t = norm(textOf(n)); if (t) emit(t, /^H[1-6]$/.test(tag)); pics(n); }
     } else {
       collectIds(n, onId);
-      if (n.querySelector && n.querySelector(BLOCK_SEL)) { flushInline(); walk(n, emit, onId); }
+      if (n.querySelector && (n.querySelector(BLOCK_SEL) || n.querySelector(IMG_SEL))) { flushInline(); walk(n, emit, onId); }
       else inline += textOf(n);
     }
   }
@@ -492,13 +557,15 @@ async function parseEpub(file, status) {
     const doc = new DOMParser().parseFromString(src, 'text/html');
     const fileStart = paras.length, frag = new Map();
     for (const e of byFile.get(href) || []) { if (!e.frag) pending.push(e); else { if (!frag.has(e.frag)) frag.set(e.frag, []); frag.get(e.frag).push(e); } }
-    walk(doc.body || doc.documentElement, (x, h) => {
-      paras.push({ x, h }); if (pending.length) { for (const e of pending) e.pi = paras.length - 1; pending = []; }
+    walk(doc.body || doc.documentElement, (x, h, img) => {
+      paras.push(img ? { x: '', im: [{ src: resolvePath(dirOf(href), img.src.split('#')[0]), c: img.c }] } : { x, h }); if (pending.length) { for (const e of pending) e.pi = paras.length - 1; pending = []; }
     }, id => { const l = frag.get(id); if (l) { pending.push(...l); frag.delete(id); } });
     for (const l of frag.values()) for (const e of l) { if (paras.length > fileStart) e.pi = fileStart; else pending.push(e); }
   }
+  await loadImages(paras, async src => { const f = zip.file(src) || zip.file(names.get(src.toLowerCase()) || ''); return f ? f.async('blob').then(b => new Blob([b], { type: IMG_TYPE(src) })) : null; }, status);
   return buildBook({ title, author, paras, toc });
 }
+const IMG_TYPE = f => ({ png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' })[(f.split('.').pop() || '').toLowerCase()] || 'image/jpeg';
 
 /* ================= TXT ================= */
 const COMMON = new Set('的一是不了在人有我他這这个個們们中來来上大為为和國国地到以說说時时要就出會会也你對对生能而子那得於于著着下自之年過过發发後后作裡里用道行所然家種种事成方多經经麼么去法學学如都同現现當当沒没動动面起看定天分還还進进好小部其些主樣样理心她本前開开但因只從从想實实'.split(''));
@@ -520,6 +587,8 @@ const HEAD_RE = /^\s*(第\s*[0-9０-９零〇一二三四五六七八九十百�
 //   [答] D           ← one letter, or several (A,C)
 //   [解] (A)錯。…    ← explanation; (A)… lines are tied to that option
 //   [/題]
+//   [圖] 原書第 21 頁的圖表 | data:image/png;base64,…   ← a picture (a table, a figure) shown in the post
+const PIC = /^\s*\[圖\]\s*(?:(.*?)\s*[|｜]\s*)?(data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+)\s*$/;
 const QSTART = /^\s*\[題\]\s*(.*)$/, QEND = /^\s*\[\/題\]\s*$/, QOPT = /^\s*[(（]([A-H])[)）]\s*(.*)$/;
 function parseQ(head, body) {
   const [n, ...src] = head.split(/\s*[|｜]\s*/);
@@ -569,11 +638,14 @@ async function parseTxt(file) {
   };
   if (blocks) { let cur = []; for (const l of lines) { if (l.trim()) cur.push(l.trim()); else if (cur.length) { push(cur.join(' ')); cur = []; } } if (cur.length) push(cur.join(' ')); }
   else for (let n = 0; n < lines.length; n++) {
+    const pm = lines[n].startsWith('[圖]') && lines[n].match(PIC);
+    if (pm) { paras.push({ x: '', im: [{ src: pm[2], c: (pm[1] || '').trim() }] }); continue; }
     const m = lines[n].match(QSTART);
     if (!m) { push(lines[n]); continue; }
     const body = []; while (++n < lines.length && !QEND.test(lines[n])) body.push(lines[n]);
     const q = parseQ(m[1], body); if (q) paras.push({ x: q.stem + '\n' + q.opts.map((o, j) => `(${'ABCDEFGH'[j]}) ${o}`).join('\n'), h: false, q });
   }
+  await loadImages(paras, async src => dataURLBlob(src));
   return buildBook({ title: file.name.replace(/\.[^.]+$/, ''), paras, toc });
 }
 
@@ -671,6 +743,36 @@ function parseKey(k) { const j = k.lastIndexOf(':'); const b = S.books.find(x =>
 const ownBooks = () => S.books.filter(b => !b.sample);
 
 /* ================= rendering ================= */
+// pictures in a post (a table, a figure): Blobs kept with the book, shown through object URLs
+const imgURLs = new WeakMap();
+function imgURL(im) { let u = imgURLs.get(im); if (!u) { u = URL.createObjectURL(im.b); imgURLs.set(im, u); } return u; }
+function capOf(p) {   // "原書第 133 頁的圖表" ×3 → "原書第 133、134、135 頁的圖表"
+  const cs = [...new Set(p.im.map(m => m.c).filter(Boolean))], pg = cs.map(c => c.match(/^原書第\s*(\S+?)\s*頁的圖表$/));
+  return cs.length > 1 && pg.every(Boolean) ? `原書第 ${pg.map(m => m[1]).join('、')} 頁的圖表` : cs.join('、');
+}
+function mediaHTML(p) {
+  if (!p.im || !p.im.length) return '';
+  const cap = capOf(p);
+  return `<div class="media${p.im.length > 1 ? ' many' : ''}">${p.im.map((m, j) => `<button data-act="zoom" data-j="${j}" aria-label="放大圖片"><img src="${imgURL(m)}" alt="${esc(m.c || '圖片')}" width="${m.w || ''}" height="${m.h || ''}" loading="lazy" decoding="async"></button>`).join('')}</div>${cap ? `<div class="cap">${esc(cap)}</div>` : ''}`;
+}
+function openViewer(p, j) {
+  const v = document.createElement('div'); v.className = 'viewer';
+  const cap = capOf(p);
+  v.innerHTML = `<div class="vbar"><span>${esc(cap)}${p.im.length > 1 ? `（${p.im.length} 張）` : ''} · 點圖放大</span><button data-v="close" aria-label="關閉">×</button></div><div class="vimgs">${p.im.map(m => `<img src="${imgURL(m)}" alt="">`).join('')}</div>`;
+  document.body.appendChild(v); document.body.style.overflow = 'hidden';
+  const close = () => { v.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', key);
+  v.addEventListener('click', e => {
+    if (e.target.closest('[data-v=close]') || e.target === v || e.target.classList.contains('vimgs')) return close();
+    const img = e.target.closest('img'); if (!img) return;
+    const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    v.classList.toggle('zoom');
+    const r2 = img.getBoundingClientRect();   // keep the tapped spot under the finger
+    v.scrollLeft += r2.left + fx * r2.width - e.clientX; v.scrollTop += r2.top + fy * r2.height - e.clientY;
+  });
+  const first = v.querySelectorAll('img')[j]; if (first && j) first.scrollIntoView();
+}
 const feed = $('#feed'), sentinel = $('#sentinel');
 function hl(s, q) {
   const e = esc(s); if (!q) return e;
@@ -691,7 +793,7 @@ function postHTML(b, i, o = {}) {
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div>${o.seq ? '' : '<div class="mini"></div>'}</div>
   <div class="body">
     <div class="meta">${name}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
-    <div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>
+    ${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>` : ''}${mediaHTML(p)}
     ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
       <button class="act ic like${liked ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
@@ -935,7 +1037,7 @@ function numQuiz(full) {
   return { ans: n + m[2], opts: shuffle([n, ...alt].map(v => v + m[2])), at: m.index, len: m[0].length };
 }
 function makeQuiz(b, i) {
-  const p = b.posts[i]; if (!p || p.q) return null;
+  const p = b.posts[i]; if (!p || p.q || p.im) return null;
   const full = fullText(p); if (full.length < 30) return null;
   if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
   const T = termTable(b, unitOf(b, i)), c = new Map();
@@ -1206,6 +1308,7 @@ document.addEventListener('click', async e => {
   const k = b && keyOf(b, i);
   switch (act) {
     case 'close': closeSheet(); break;
+    case 'zoom': if (b && b.posts[i]?.im) openViewer(b.posts[i], +t.dataset.j || 0); break;
     case 'import': if (!(scrim && scrim.querySelector('#imp'))) importSheet(); break;
     case 'refresh': S.seen.clear(); render(); break;
     case 'tab': closeSheet(); S.tab = t.dataset.tab; render(); break;
