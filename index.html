@@ -1438,6 +1438,9 @@ async function importFiles(files) {
       status('讀取中…'); await tick();
       const book = ext === 'epub' ? await parseEpub(file, status) : ext === 'pdf' ? await parsePdf(file, status) : await parseTxt(file);
       if (!book.posts.length) throw new Error(ext === 'pdf' ? '沒有讀到文字（可能是掃描版）' : '沒有讀到文字');
+      const same = S.books.find(x => !x.sample && x.title === book.title);
+      if (same && SYNC.bookKey(same) === SYNC.bookKey(book)) { row.classList.add('ok'); status('書架上已經有這本'); continue; }
+      if (same) await removeBook(same);   // a new version of a book on the shelf replaces it
       status('儲存中…');
       try { await DB.put(book); } catch (e) { console.warn(e); }
       S.books.push(book); rebuild(); okAny = true;
@@ -1453,6 +1456,16 @@ async function importFiles(files) {
     if (scrim) { const end = document.createElement('div'); end.className = 'row-end'; end.style.marginTop = '14px'; end.innerHTML = `<button class="pill" data-act="tab" data-tab="shelf">看書架</button><button class="pill solid" data-act="tab" data-tab="foryou">開始滑</button>`; box.appendChild(end); }
     render(false);
   }
+}
+
+async function removeBook(bk) {   // off this device, with its reading record here (the cloud keeps its copy of the record)
+  SYNC.forget(bk);
+  S.books = S.books.filter(x => x !== bk); await DB.del(bk.id);
+  for (const store of [S.st.likes, S.st.marks, S.st.notes, S.st.quiz]) for (const kk of Object.keys(store)) if (kk.startsWith(bk.id + ':')) delete store[kk];
+  for (const kk of Object.keys(S.st.progress)) if (kk.startsWith(bk.id + '#')) delete S.st.progress[kk];
+  if (S.st.lastUnit && S.st.lastUnit.startsWith(bk.id + '#')) S.st.lastUnit = null;
+  if (bk.sample) S.st.sampleRemoved = true;
+  saveState(); rebuild();
 }
 
 /* ================= events ================= */
@@ -1503,13 +1516,10 @@ document.addEventListener('click', async e => {
     case 'syncout': SYNC.out(); break;
     case 'delbook': {
       const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
-      confirmSheet('移除這本書？', `「${esc(bk.title)}」會從這個瀏覽器移除，相關的喜歡、收藏、筆記與進度也會一起刪除。之後可以重新匯入。`, '移除', async () => {
-        S.books = S.books.filter(x => x !== bk); await DB.del(bk.id);
-        for (const store of [S.st.likes, S.st.marks, S.st.notes, S.st.quiz]) for (const kk of Object.keys(store)) if (kk.startsWith(bk.id + ':')) delete store[kk];
-        for (const kk of Object.keys(S.st.progress)) if (kk.startsWith(bk.id + '#')) delete S.st.progress[kk];
-        if (S.st.lastUnit && S.st.lastUnit.startsWith(bk.id + '#')) S.st.lastUnit = null;
-        if (bk.sample) S.st.sampleRemoved = true;
-        saveState(); rebuild(); render(false); toast('已移除');
+      const all = SYNC.user && !bk.sample;
+      confirmSheet('移除這本書？', all ? `「${esc(bk.title)}」會從所有登入同步的裝置移除。喜歡、收藏、筆記與進度會留在雲端，之後重新匯入同一個檔案就會回來。`
+        : `「${esc(bk.title)}」會從這個瀏覽器移除，相關的喜歡、收藏、筆記與進度也會一起刪除。之後可以重新匯入。`, '移除', async () => {
+        await removeBook(bk); if (all) SYNC.removed(bk); render(false); toast('已移除');
       });
       break;
     }
@@ -1626,7 +1636,8 @@ Object.assign(SYNC, {
     } catch (e) { SYNC.state = 'error'; SYNC.err = '連不上同步服務（離線？）'; SYNC.paint(); return; }
     SYNC.fb.auth.onAuthStateChanged(SYNC.fb.A, u => {
       SYNC.user = u; if (SYNC.unsub) { SYNC.unsub(); SYNC.unsub = null; }
-      SYNC.rs = {}; SYNC.sent = {};
+      if (SYNC.unsubB) { SYNC.unsubB(); SYNC.unsubB = null; }
+      SYNC.rs = {}; SYNC.sent = {}; SYNC.cloud = null; SYNC.bookMsg = '';
       if (!u) { SYNC.state = 'out'; SYNC.paint(); return; }
       SYNC.state = 'syncing'; SYNC.paint();
       const { fs } = SYNC.fb, col = fs.collection(SYNC.fb.D, 'users', u.uid, 'rec');
@@ -1638,6 +1649,9 @@ Object.assign(SYNC, {
         }
         if (!snap.metadata.hasPendingWrites) SYNC.round();   // our own write coming back: nothing new
       }, e => { SYNC.state = 'error'; SYNC.err = e.code === 'permission-denied' ? '這個帳號沒有同步權限' : '同步中斷，稍後會再試'; SYNC.paint(); });
+      SYNC.unsubB = fs.onSnapshot(fs.collection(SYNC.fb.D, 'users', u.uid, 'books'), snap => {
+        SYNC.cloud = new Map(snap.docs.map(d => [d.id, d.data()])); SYNC.shelf();
+      }, e => { SYNC.bookMsg = '書架同步中斷，稍後會再試'; SYNC.paint(); });
     });
   },
   kick() { if (!SYNC.user) return; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(SYNC.round, 1500); },
@@ -1647,6 +1661,7 @@ Object.assign(SYNC, {
     const { merged, changed, ahead } = SYNC.merge({ v: 1, e: Object.assign({}, ...Object.values(SYNC.rs)) });
     if (changed) { DB.set('state', S.st); SYNC.refresh(); }
     if (ahead) SYNC.push(merged); else { SYNC.state = 'ok'; SYNC.at = Date.now(); SYNC.paint(); }
+    SYNC.shelf();
   },
   async push(merged) {
     const { fs } = SYNC.fb, uid = SYNC.user.uid, by = {};
@@ -1693,7 +1708,7 @@ Object.assign(SYNC, {
       <input class="field" id="syemail" type="email" autocomplete="username" placeholder="Email">
       <input class="field" id="sypw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）">
       <div class="row-end" style="margin-top:12px"><button class="pill" type="button" data-act="syncup">建立帳號</button><button class="pill solid" type="button" data-act="syncin">登入</button></div>`;
-    else body = `<p class="hint">${esc(SYNC.user.email || '')} · ${SYNC.state === 'syncing' ? '同步中…' : SYNC.state === 'ok' ? `已同步${when ? '（' + when + '）' : ''}` : ''}</p>
+    else body = `<p class="hint">${esc(SYNC.user.email || '')} · ${SYNC.state === 'syncing' ? '同步中…' : SYNC.state === 'ok' ? `已同步${when ? '（' + when + '）' : ''}` : ''}${SYNC.bookMsg ? ' · ' + esc(SYNC.bookMsg) : ''}</p>
       <div class="row-end"><button class="pill" type="button" data-act="syncout">登出</button></div>`;
     return `<section class="syncbox" data-mode="${SYNC.state === 'loading' ? 'loading' : SYNC.user ? 'in' : 'out'}"><div class="sec-h"><h2>同步<small>${SYNC.user ? '已登入' : '未登入'}</small></h2></div><div class="sybody">${body}<p class="hint err"${SYNC.err ? '' : ' hidden'}>${esc(SYNC.err)}</p></div></section>`;
   },
@@ -1703,6 +1718,113 @@ Object.assign(SYNC, {
       const e = el.querySelector('.err'); e.textContent = SYNC.err; e.hidden = !SYNC.err; return;
     }
     el.outerHTML = SYNC.html();
+  },
+});
+
+// Books follow the account too. A book is one document in users/<uid>/books (one per title), and its
+// content — the book's JSON gzipped, then its pictures as they are — in ~900 KB pieces under it.
+// The same title on two devices is the same book: the one imported last wins everywhere.
+// A book taken off one device is marked gone, and goes from the others; its reading record stays.
+const PIECE_B = 900 * 1024;
+async function gzip(u8, on) { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(on ? new CompressionStream('gzip') : new DecompressionStream('gzip'))).arrayBuffer()); }
+async function packBook(b) {
+  const imgs = [], head = {};
+  for (const k in b) if (!k.startsWith('_')) head[k] = b[k];
+  head.posts = b.posts.map(p => p.im ? Object.assign({}, p, { im: p.im.map(m => { imgs.push(m.b); return Object.assign({}, m, { b: { n: m.b.size, t: m.b.type } }); }) }) : p);
+  const hz = await gzip(new TextEncoder().encode(JSON.stringify(head)), true), pics = await Promise.all(imgs.map(x => x.arrayBuffer()));
+  const out = new Uint8Array(4 + hz.length + pics.reduce((a, x) => a + x.byteLength, 0));
+  new DataView(out.buffer).setUint32(0, hz.length); out.set(hz, 4);
+  let o = 4 + hz.length; for (const x of pics) { out.set(new Uint8Array(x), o); o += x.byteLength; }
+  return out;
+}
+async function unpackBook(u8) {
+  const hl = new DataView(u8.buffer, u8.byteOffset).getUint32(0);
+  const b = JSON.parse(new TextDecoder().decode(await gzip(u8.subarray(4, 4 + hl), false)));
+  let o = 4 + hl;
+  for (const p of b.posts) if (p.im) for (const m of p.im) { const { n, t } = m.b; m.b = new Blob([u8.subarray(o, o + n)], { type: t }); o += n; }
+  if (o !== u8.length) throw new Error('書的內容不完整');
+  return b;
+}
+Object.assign(SYNC, {
+  cloud: null, unsubB: null, busy: false, again: false, failed: new Set(), bookMsg: '',
+  bookId: title => 'b' + hash(title).toString(36),
+  ver: b => hash(SYNC.bookKey(b)).toString(36),
+  shelf() {   // do the next thing the shelf needs, one at a time
+    if (!SYNC.user || !SYNC.cloud) return;
+    if (SYNC.busy) { SYNC.again = true; return; }
+    const task = SYNC.nextTask();
+    if (!task) { if (SYNC.bookMsg) { SYNC.bookMsg = ''; SYNC.paint(); } return; }
+    SYNC.busy = true; SYNC.again = false;
+    task.run().catch(e => { console.warn('book sync', e); SYNC.failed.add(task.id); SYNC.bookMsg = `《${task.title}》沒有同步成功，下次開啟再試`; SYNC.paint(); })
+      .finally(() => { SYNC.busy = false; SYNC.shelf(); });
+  },
+  nextTask() {
+    const cloud = SYNC.cloud, gone = SYNC.meta.gone || {}, local = new Map();
+    for (const b of S.books) if (!b.sample) local.set(b.title, b);
+    for (const [id, m] of cloud) {
+      if (SYNC.failed.has(id)) continue;
+      const b = local.get(m.title), t = { id, title: m.title };
+      if (m.gone) { if (b && (b.added || 0) <= m.at) return Object.assign(t, { run: async () => SYNC.dropHere(b) }); continue; }
+      if (gone[m.title] >= m.added) { if (!b) return Object.assign(t, { run: () => SYNC.markGone(id, m, gone[m.title]) }); continue; }
+      if (!b || (SYNC.bookKey(b) !== m.key && m.added > (b.added || 0))) return Object.assign(t, { run: () => SYNC.download(id, m, b) });
+    }
+    for (const b of local.values()) {
+      const id = SYNC.bookId(b.title), m = cloud.get(id);
+      if (SYNC.failed.has(id)) continue;
+      if (!m || (m.gone ? (b.added || 0) > m.at : SYNC.bookKey(b) !== m.key && (b.added || 0) >= m.added))
+        return { id, title: b.title, run: () => SYNC.upload(id, b, m) };
+    }
+    return null;
+  },
+  pieceRef: (id, ver, i) => SYNC.fb.fs.doc(SYNC.fb.D, 'users', SYNC.user.uid, 'books', id, 'c', ver + '-' + String(i).padStart(3, '0')),
+  async upload(id, b, m) {
+    const { fs, D } = SYNC.fb, ver = SYNC.ver(b);
+    SYNC.bookMsg = `上傳《${b.title}》…`; SYNC.paint();
+    const bytes = await packBook(b), n = Math.ceil(bytes.length / PIECE_B);
+    for (let i = 0; i < n; i++) {
+      await fs.setDoc(SYNC.pieceRef(id, ver, i), { d: fs.Bytes.fromUint8Array(bytes.subarray(i * PIECE_B, (i + 1) * PIECE_B)) });
+      if (n > 2) { SYNC.bookMsg = `上傳《${b.title}》${Math.round((i + 1) / n * 100)}%`; SYNC.paint(); }
+    }
+    await fs.setDoc(fs.doc(D, 'users', SYNC.user.uid, 'books', id), { title: b.title, key: SYNC.bookKey(b), ver, n, size: bytes.length, added: b.added || Date.now(), at: Date.now() });
+    if (m && m.ver && m.ver !== ver) await SYNC.dropPieces(id, m);
+  },
+  async download(id, m, old) {
+    const { fs, D } = SYNC.fb, uid = SYNC.user.uid, parts = [];
+    SYNC.bookMsg = `下載《${m.title}》…`; SYNC.paint();
+    for (let i = 0; i < m.n; i++) {
+      const d = await fs.getDoc(SYNC.pieceRef(id, m.ver, i));
+      if (!d.exists()) throw new Error('missing piece');
+      parts.push(d.data().d.toUint8Array());
+      if (m.n > 2) { SYNC.bookMsg = `下載《${m.title}》${Math.round((i + 1) / m.n * 100)}%`; SYNC.paint(); }
+    }
+    const cur = SYNC.cloud && SYNC.cloud.get(id); if (!cur || cur.ver !== m.ver || cur.gone) return;   // changed meanwhile: the next look will see it
+    const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0; for (const x of parts) { all.set(x, o); o += x.length; }
+    const book = await unpackBook(all);
+    if (S.books.some(x => x.id === book.id)) book.id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if (old) await removeBook(old);
+    try { await DB.put(book); } catch (e) { console.warn(e); }
+    S.books.push(book); rebuild();
+    if (S.tab === 'shelf') render(false);
+    toast(`已從雲端${old ? '更新' : '加入'}《${book.title}》`);
+  },
+  async dropHere(b) { await removeBook(b); if (S.tab === 'shelf') render(false); toast(`《${b.title}》已在其他裝置移除`); },
+  async markGone(id, m, at) {
+    await SYNC.fb.fs.setDoc(SYNC.fb.fs.doc(SYNC.fb.D, 'users', SYNC.user.uid, 'books', id), { title: m.title, key: m.key, gone: true, at });
+    await SYNC.dropPieces(id, m);
+  },
+  async dropPieces(id, m) {
+    const { fs, D } = SYNC.fb, batch = fs.writeBatch(D);
+    for (let i = 0; i < (m.n || 0); i++) batch.delete(SYNC.pieceRef(id, m.ver, i));
+    await batch.commit();
+  },
+  forget(b) {   // a book leaves this device: its record going with it is not the reader undoing it, so stop watching it
+    const bk = SYNC.bookKey(b); if (!bk) return;
+    for (const m of [SYNC.meta.prev, SYNC.meta.stamps]) for (const p in m) if (SYNC.bookOf(p) === bk) delete m[p];
+    DB.set('sync', SYNC.meta);
+  },
+  removed(b) {   // the reader took a book off this device: take it off the others too
+    if (b.sample) return;
+    (SYNC.meta.gone ||= {})[b.title] = Date.now(); DB.set('sync', SYNC.meta); SYNC.shelf();
   },
 });
 
