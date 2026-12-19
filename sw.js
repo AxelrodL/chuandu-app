@@ -36,7 +36,7 @@ self.addEventListener('fetch', e => {
         return (await c.match(req.mode === 'navigate' ? 'index.html' : req, { ignoreSearch: true })) || Response.error();
       }
     })());
-  } else if (/^(cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(url.hostname)) {
+  } else if (/^(cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|www\.gstatic\.com)$/.test(url.hostname)) {
     e.respondWith((async () => {
       const c = await caches.open(CACHE);
       const hit = await c.match(req);

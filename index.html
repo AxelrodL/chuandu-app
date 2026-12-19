@@ -212,6 +212,12 @@ input,textarea{font:inherit;color:inherit}
 .toc button.cur{background:var(--raise)}
 .sheet .meta-l{font-size:14px;color:var(--mute);margin:0 0 14px}
 .row-end{display:flex;justify-content:flex-end;gap:8px;margin:0 0 16px}
+input.field{display:block;width:100%;margin-top:10px;background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:11px 14px;font-size:16px;color:var(--fg);outline:0}
+input.field:focus{border-color:var(--fg2)}
+.syncbox{border-bottom:1px solid var(--line)}
+.syncbox .sybody{padding:0 20px 8px}
+.syncbox .hint{margin-top:4px}
+.syncbox .hint.err{color:var(--accent)}
 textarea.note{width:100%;min-height:130px;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.6;outline:0}
 textarea.note:focus{border-color:var(--fg2)}
 blockquote.q{margin:0 0 14px;padding:10px 14px;border-left:3px solid var(--line2);color:var(--fg2);font-size:14px;line-height:1.65;max-height:9.5em;overflow:hidden;white-space:pre-wrap}
@@ -330,7 +336,7 @@ const S = {
   terms: new Map(), qseen: new Set(), fyN: 0,
 };
 let saveT = 0;
-function saveState() { clearTimeout(saveT); saveT = setTimeout(() => DB.set('state', S.st), 400); }
+function saveState() { clearTimeout(saveT); saveT = setTimeout(() => { DB.set('state', S.st); SYNC.kick(); }, 400); }
 
 /* ================= text → posts ================= */
 const TARGET = 150, SOFT = 290, LONG = 330, PIECE = 230;
@@ -733,6 +739,7 @@ function sampleBook() {
 
 /* ================= units & lookups ================= */
 function rebuild() {
+  if (typeof SYNC !== 'undefined') SYNC.kick();   // a book added or taken off: its record may now apply
   S.units = []; S.unitByKey = new Map(); S.terms = new Map(); S.topics = null;
   for (const b of S.books) {
     b._tp = null;
@@ -1067,9 +1074,9 @@ function unitRow(u) {
 }
 function renderShelf() {
   setLoader(null);
-  if (!S.books.length) { feed.innerHTML = emptyHTML(); return; }
+  if (!S.books.length) { feed.innerHTML = SYNC.html() + emptyHTML(); return; }
   const books = [...S.books].sort((a, b) => (a.sample - b.sample) || (b.added - a.added));
-  feed.innerHTML = books.map(b => `<section class="group">
+  feed.innerHTML = SYNC.html() + books.map(b => `<section class="group">
     <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 條書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
     <button class="pill" data-act="delbook" data-b="${esc(b.id)}">移除</button></div>
     ${b._units.map(unitRow).join('')}</section>`).join('') +
@@ -1488,6 +1495,12 @@ document.addEventListener('click', async e => {
     case 'topicback': if (S.topicTrail && S.topicTrail.length) { S.topic = S.topicTrail.pop(); S.topicF = 'all'; } else S.tab = S.topicBack || 'foryou'; render(); break;
     case 'tpf': S.topicF = t.dataset.f; render(false); break;
     case 'clearq': S.q = ''; $('#q').value = ''; S.tab = 'foryou'; render(); break;
+    case 'syncin': case 'syncup': {
+      const em = $('#syemail').value.trim(), pw = $('#sypw').value;
+      if (!em || !pw) { SYNC.err = '請輸入 Email 和密碼'; SYNC.paint(); break; }
+      SYNC.sign(t.dataset.act === 'syncup' ? 'up' : 'in', em, pw); break;
+    }
+    case 'syncout': SYNC.out(); break;
     case 'delbook': {
       const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
       confirmSheet('移除這本書？', `「${esc(bk.title)}」會從這個瀏覽器移除，相關的喜歡、收藏、筆記與進度也會一起刪除。之後可以重新匯入。`, '移除', async () => {
@@ -1527,15 +1540,184 @@ window.addEventListener('dragleave', () => { dragN = Math.max(0, dragN - 1); if 
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; cover.classList.remove('on'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) importFiles(fs); });
 
+/* ================= sync (reading records across devices) ================= */
+// Books stay on each device (import them from iCloud once); what syncs is the reading record:
+// likes, marks, notes, quiz results, progress. Book ids are random per import, so the record is
+// keyed by a book's title and post count instead, and every entry carries the time it last changed:
+// on merge the newer one wins, and a removal is kept as an empty entry so it can win too.
+const SYNC = {
+  meta: { stamps: {}, prev: {} },   // path → when it last changed here; path → the value at the last look
+  remote: null,                     // the merged record as last pulled or pushed: entries for books not on this device stay in it
+  backend: null,                    // { pull() → record | null, push(record) }
+  bookKey: b => b.sample ? null : b.title + '|' + b.posts.length,
+  local() {   // book id → book key, and back
+    const to = new Map(), from = new Map();
+    for (const b of S.books) { const k = SYNC.bookKey(b); if (k) { to.set(b.id, k); from.set(k, b.id); } }
+    return { to, from };
+  },
+  flat(ids) {   // S.st as path → value, with book keys in place of ids
+    const out = {}, conv = (k, sep) => { const at = k.indexOf(sep); const bk = at > 0 && ids.to.get(k.slice(0, at)); return bk ? bk + sep + k.slice(at + 1) : null; };
+    for (const name of ['likes', 'marks', 'notes', 'quiz']) for (const k in S.st[name]) { const c = conv(k, ':'); if (c) out[name + '/' + c] = S.st[name][k]; }
+    for (const k in S.st.progress) { const c = conv(k, '#'); if (c) out['progress/' + c] = S.st.progress[k]; }
+    if (S.st.lastUnit) { const c = conv(S.st.lastUnit, '#'); if (c) out.lastUnit = c; }
+    return out;
+  },
+  bookOf: path => { const r = path === 'lastUnit' ? null : path.slice(path.indexOf('/') + 1); return r && r.slice(0, Math.max(r.lastIndexOf(':'), r.lastIndexOf('#'))); },
+  note() {   // after every save: stamp what changed since the last look
+    const ids = SYNC.local(), now = Date.now(), cur = SYNC.flat(ids), prev = SYNC.meta.prev, st = SYNC.meta.stamps;
+    let any = false;
+    for (const p in cur) if (JSON.stringify(cur[p]) !== JSON.stringify(prev[p])) { st[p] = now; any = true; }
+    for (const p in prev) if (!(p in cur)) {
+      const bk = SYNC.bookOf(p);
+      if (p === 'lastUnit' || ids.from.has(bk)) { st[p] = now; any = true; }   // removed here: a removal to pass on
+      // else the book itself was taken off this device: its record stays wherever else it is
+    }
+    SYNC.meta.prev = cur;
+    if (any) DB.set('sync', SYNC.meta);
+    return any;
+  },
+  merge(remote) {   // remote: { v: 1, e: { path: [time, value | null] } }; returns whether this device's record changed
+    const ids = SYNC.local(), e = Object.assign({}, remote && remote.e), st = SYNC.meta.stamps, cur = SYNC.meta.prev;
+    let ahead = false;   // this device has something the record does not: push it
+    for (const p in st) if (!e[p] || st[p] > e[p][0]) { e[p] = [st[p], p in cur ? cur[p] : null]; ahead = true; }
+    const merged = { v: 1, e };
+    // write the winners back into S.st, for the books this device has
+    const next = { likes: {}, marks: {}, notes: {}, quiz: {}, progress: {} }; let last = null;
+    for (const p in e) {
+      const [t, v] = e[p]; if (v == null) continue;
+      if (p === 'lastUnit') { const at = v.lastIndexOf('#'), id = ids.from.get(v.slice(0, at)); if (id) last = id + v.slice(at); continue; }
+      const name = p.slice(0, p.indexOf('/')), rest = p.slice(name.length + 1), bk = SYNC.bookOf(p), id = ids.from.get(bk);
+      if (id && next[name]) next[name][id + rest.slice(bk.length)] = v;
+    }
+    const before = JSON.stringify(SYNC.flat(ids));
+    for (const name in next) {   // keep what belongs to books the record has never heard of (samples)
+      for (const k in S.st[name]) { const at = Math.max(k.indexOf(':'), k.indexOf('#')), id = k.slice(0, at); if (!ids.to.has(id)) next[name][k] = S.st[name][k]; }
+      S.st[name] = next[name];
+    }
+    if (last || (e.lastUnit && e.lastUnit[1] == null)) S.st.lastUnit = last;
+    for (const p in e) st[p] = Math.max(st[p] || 0, e[p][0]);
+    SYNC.meta.prev = SYNC.flat(ids);
+    const changed = JSON.stringify(SYNC.meta.prev) !== before;
+    SYNC.remote = merged;
+    DB.set('sync', SYNC.meta);
+    return { merged, changed, ahead };
+  },
+};
+
+// Firebase: sign in once per device (email and password), then the record follows you.
+// The config below is the project's public identifier, not a secret: what keeps the record yours are
+// the database rules, which let only your account read or write users/<your id>/….
+const FIREBASE = {   // project chuandu-sync (Firebase console → Project settings → Your apps)
+  apiKey: 'AIzaSyAZqsUBOzshK60gpURrtm0PDIsC_jnGQqk', authDomain: 'chuandu-sync.firebaseapp.com',
+  projectId: 'chuandu-sync', appId: '1:827256092869:web:0e3beb6218aef48eb7d8ac' };
+const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+Object.assign(SYNC, {
+  fb: null, user: null, state: FIREBASE ? 'loading' : 'off', at: 0, err: '',
+  rs: {},       // the record as the cloud has it, by shard: one document per book, 'misc' for the rest
+  sent: {},     // shard → the JSON last written or seen, so only changed books are written
+  unsub: null, timer: 0,
+  shard: p => { const bk = SYNC.bookOf(p); return bk ? 'b' + hash(bk).toString(36) : 'misc'; },
+  async start() {
+    if (!FIREBASE) return;
+    try {
+      const [app, auth, fs] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(FB_SDK + f)));
+      const a = app.initializeApp(FIREBASE);
+      SYNC.fb = { auth, fs, A: auth.getAuth(a), D: fs.getFirestore(a) };
+    } catch (e) { SYNC.state = 'error'; SYNC.err = '連不上同步服務（離線？）'; SYNC.paint(); return; }
+    SYNC.fb.auth.onAuthStateChanged(SYNC.fb.A, u => {
+      SYNC.user = u; if (SYNC.unsub) { SYNC.unsub(); SYNC.unsub = null; }
+      SYNC.rs = {}; SYNC.sent = {};
+      if (!u) { SYNC.state = 'out'; SYNC.paint(); return; }
+      SYNC.state = 'syncing'; SYNC.paint();
+      const { fs } = SYNC.fb, col = fs.collection(SYNC.fb.D, 'users', u.uid, 'rec');
+      SYNC.unsub = fs.onSnapshot(col, snap => {
+        for (const ch of snap.docChanges()) {
+          if (ch.type === 'removed') { delete SYNC.rs[ch.doc.id]; continue; }
+          const j = ch.doc.data().e || '{}'; SYNC.sent[ch.doc.id] = j;
+          try { SYNC.rs[ch.doc.id] = JSON.parse(j); } catch (e) {}
+        }
+        if (!snap.metadata.hasPendingWrites) SYNC.round();   // our own write coming back: nothing new
+      }, e => { SYNC.state = 'error'; SYNC.err = e.code === 'permission-denied' ? '這個帳號沒有同步權限' : '同步中斷，稍後會再試'; SYNC.paint(); });
+    });
+  },
+  kick() { if (!SYNC.user) return; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(SYNC.round, 1500); },
+  round() {   // note this device's changes, merge with the cloud's record, write back what the cloud lacks
+    if (!SYNC.user) return;
+    SYNC.note();
+    const { merged, changed, ahead } = SYNC.merge({ v: 1, e: Object.assign({}, ...Object.values(SYNC.rs)) });
+    if (changed) { DB.set('state', S.st); SYNC.refresh(); }
+    if (ahead) SYNC.push(merged); else { SYNC.state = 'ok'; SYNC.at = Date.now(); SYNC.paint(); }
+  },
+  async push(merged) {
+    const { fs } = SYNC.fb, uid = SYNC.user.uid, by = {};
+    for (const p in merged.e) (by[SYNC.shard(p)] ||= {})[p] = merged.e[p];
+    const batch = fs.writeBatch(SYNC.fb.D); let n = 0;
+    for (const id in by) {
+      const j = JSON.stringify(by[id]); if (SYNC.sent[id] === j) continue;
+      batch.set(fs.doc(SYNC.fb.D, 'users', uid, 'rec', id), { e: j }); SYNC.sent[id] = j; SYNC.rs[id] = by[id]; n++;
+    }
+    SYNC.state = 'syncing'; SYNC.paint();
+    try { if (n) await batch.commit(); SYNC.state = 'ok'; SYNC.at = Date.now(); SYNC.err = ''; }
+    catch (e) { SYNC.state = 'error'; SYNC.err = '還沒同步上去，連上網路後會再試'; SYNC.sent = {}; }
+    SYNC.paint();
+  },
+  refresh() {   // another device changed the record: show it without losing the reader's place
+    if (['saved', 'review', 'shelf'].includes(S.tab)) { render(false); return; }
+    document.querySelectorAll('#feed .post[data-b][data-i]').forEach(el => {
+      const b = S.books.find(x => x.id === el.dataset.b); if (!b) return; const k = keyOf(b, +el.dataset.i);
+      el.querySelector(':scope > .body [data-act=like]')?.classList.toggle('on', !!S.st.likes[k]);
+      el.querySelector(':scope > .body [data-act=mark]')?.classList.toggle('on', !!S.st.marks[k]);
+    });
+  },
+  async sign(kind, email, pw) {
+    const { auth, A } = SYNC.fb;
+    try {
+      if (kind === 'up') await auth.createUserWithEmailAndPassword(A, email, pw);
+      else await auth.signInWithEmailAndPassword(A, email, pw);
+      SYNC.err = '';
+    } catch (e) {
+      SYNC.err = ({ 'auth/invalid-credential': 'Email 或密碼不對', 'auth/wrong-password': 'Email 或密碼不對', 'auth/user-not-found': '找不到這個帳號',
+        'auth/invalid-email': 'Email 格式不對', 'auth/email-already-in-use': '這個 Email 已經有帳號，請按「登入」', 'auth/weak-password': '密碼至少要 6 個字',
+        'auth/network-request-failed': '連不上網路', 'auth/too-many-requests': '試太多次了，請稍後再試', 'auth/operation-not-allowed': 'Firebase 還沒開啟「電子郵件/密碼」登入',
+        'auth/admin-restricted-operation': '這個同步服務不開放新帳號' })[e.code] || '登入失敗（' + e.code + '）';
+      SYNC.paint();
+    }
+  },
+  out() { if (SYNC.fb) SYNC.fb.auth.signOut(SYNC.fb.A); },   // the record stays on this device and in the cloud
+  html() {
+    if (SYNC.state === 'off') return '';
+    const when = SYNC.at ? new Date(SYNC.at).toLocaleTimeString('zh-Hant', { hour: '2-digit', minute: '2-digit' }) : '';
+    let body;
+    if (SYNC.state === 'loading') body = '<p class="hint">連線中…</p>';
+    else if (!SYNC.user) body = `<p class="hint">登入後，喜歡、收藏、筆記、複習與閱讀進度會在手機和電腦之間自動同步。書本身不會上傳：每台裝置各自從 iCloud 匯入一次。</p>
+      <input class="field" id="syemail" type="email" autocomplete="username" placeholder="Email">
+      <input class="field" id="sypw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）">
+      <div class="row-end" style="margin-top:12px"><button class="pill" type="button" data-act="syncup">建立帳號</button><button class="pill solid" type="button" data-act="syncin">登入</button></div>`;
+    else body = `<p class="hint">${esc(SYNC.user.email || '')} · ${SYNC.state === 'syncing' ? '同步中…' : SYNC.state === 'ok' ? `已同步${when ? '（' + when + '）' : ''}` : ''}</p>
+      <div class="row-end"><button class="pill" type="button" data-act="syncout">登出</button></div>`;
+    return `<section class="syncbox" data-mode="${SYNC.state === 'loading' ? 'loading' : SYNC.user ? 'in' : 'out'}"><div class="sec-h"><h2>同步<small>${SYNC.user ? '已登入' : '未登入'}</small></h2></div><div class="sybody">${body}<p class="hint err"${SYNC.err ? '' : ' hidden'}>${esc(SYNC.err)}</p></div></section>`;
+  },
+  paint() {
+    const el = document.querySelector('#feed .syncbox'); if (!el) return;
+    if (el.dataset.mode === 'out' && !SYNC.user && SYNC.state !== 'loading') {   // still the sign-in form: keep what is typed in it
+      const e = el.querySelector('.err'); e.textContent = SYNC.err; e.hidden = !SYNC.err; return;
+    }
+    el.outerHTML = SYNC.html();
+  },
+});
+
 /* ================= boot ================= */
 (async function boot() {
   await DB.open();
-  const [books, st] = await Promise.all([DB.books(), DB.get('state')]);
+  const [books, st, sm] = await Promise.all([DB.books(), DB.get('state'), DB.get('sync')]);
   if (st) S.st = Object.assign(S.st, st);
+  if (sm && sm.stamps) SYNC.meta = sm;
   S.books = (books || []).filter(b => b && Array.isArray(b.posts));
   if (!S.books.length && !S.st.sampleRemoved) { const s = sampleBook(); S.books.push(s); DB.put(s).catch(() => {}); }
   rebuild();
+  SYNC.note();   // stamp what changed while sync was not running (or everything, the first time)
   render();
+  SYNC.start();
 })();
 // installed-app support (PWA): offline cache, and ask the browser not to evict imported books
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
