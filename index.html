@@ -82,6 +82,13 @@ input,textarea{font:inherit;color:inherit}
 .idx{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;flex:none}
 .text{margin:6px 0 2px;font-size:15.5px;line-height:1.72;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;color:var(--fg)}
 .text strong.hd{display:block;font-size:16.5px;margin-bottom:4px}
+.text b{font-weight:700}
+.text .gap{display:block;height:7px}
+.text .qt{margin:8px 0;padding:10px 14px;border:1px solid var(--line2);border-radius:12px;font-size:14.5px;line-height:1.68;color:var(--fg2)}
+.text .fn{margin:8px 0 2px;font-size:13px;line-height:1.6;color:var(--mute)}
+.text sup{font-size:.72em;line-height:0;color:var(--mute);margin:0 1px;font-weight:500}
+.text .fn sup{margin-right:5px;font-size:.85em;vertical-align:baseline;color:var(--fg2)}
+.pill.essay{display:inline-block;margin-top:10px;padding:6px 14px;font-size:13.5px}
 .text mark{background:var(--hl);color:#111;border-radius:3px;padding:0 1px}
 .acts{display:flex;align-items:center;gap:2px;margin:6px 0 0 -8px}
 .act{width:36px;height:36px;border-radius:50%;color:var(--fg2)}
@@ -351,6 +358,14 @@ function splitLong(t) {
   if (cur) out.push(cur);
   return out.map(x => x.trim()).filter(Boolean);
 }
+function cutLong(t) {   // splitLong, and a quoted line cut in two stays quoted
+  let at = 0, open = false;
+  return splitLong(t).map(x => {
+    const s = t.indexOf(x, at), y = open && !t.slice(at, s).includes('\n') && x[0] !== QT ? QT + x : x;
+    at = s + x.length; open = y.slice(y.lastIndexOf('\n') + 1)[0] === QT;
+    return y;
+  });
+}
 function chunk(paras, breaks) {
   const posts = [], p2p = new Array(paras.length);
   let buf = [], len = 0, head = null;
@@ -367,6 +382,7 @@ function chunk(paras, breaks) {
     }
     pic = -1;
     if (p.q) { flush(); p2p[i] = posts.length; posts.push({ x: p.x, q: p.q }); return; }   // a question is always one post
+    if (p.e) { const h = head; head = null; if (buf.length) flush(); p2p[i] = posts.length; posts.push(h ? { h, x: p.x, e: p.e } : { x: p.x, e: p.e }); return; }
     if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
     // a chapter heading right before a section heading: one post with both, not a post with only a title
     if (p.h && head && !buf.length && p.x.length <= 80) { head += '\n' + p.x; p2p[i] = posts.length; return; }
@@ -375,7 +391,7 @@ function chunk(paras, breaks) {
     if (p.h && p.x.length <= 80) { head = p.x; return; }
     const t = p.x;
     if (t.length > LONG) {
-      for (const piece of splitLong(t)) { if (len && len + piece.length > SOFT) flush(); buf.push(piece); len += piece.length; if (len >= TARGET) flush(); }
+      for (const piece of cutLong(t)) { if (len && len + piece.length > SOFT) flush(); buf.push(piece); len += piece.length; if (len >= TARGET) flush(); }
       return;
     }
     if (len && len + t.length > SOFT) flush();
@@ -385,10 +401,29 @@ function chunk(paras, breaks) {
   flush();
   return { posts, p2p };
 }
+// **key sentences** and > quoted lines of a TXT travel through chunk() as private characters; then they are
+// taken out of the text and kept beside it as ranges, so search, quizzes and copying see plain text.
+const B0 = '\uE000', B1 = '\uE001', QT = '\uE002';
+function unmark(posts) {
+  let open = false;
+  for (const p of posts) {
+    if (!open && !/[\uE000-\uE002]/.test(p.x)) continue;
+    const b = [], q = []; let x = '', s = open ? 0 : -1, qs = -1;
+    for (const c of p.x) {
+      if (c === B0) { if (s < 0) s = x.length; }
+      else if (c === B1) { if (s >= 0 && x.length > s) b.push([s, x.length]); s = -1; }
+      else if (c === QT) { if (qs < 0) qs = x.length; }
+      else { if (c === '\n' && qs >= 0) { q.push([qs, x.length]); qs = -1; } x += c; }
+    }
+    open = s >= 0; if (open && x.length > s) b.push([s, x.length]);
+    if (qs >= 0) q.push([qs, x.length]);
+    p.x = x; if (b.length || q.length) p.f = Object.assign({}, b.length && { b }, q.length && { q });
+  }
+}
 const NUM_RE = /^\s*(?:[0-9０-９]{1,4}|[一二三四五六七八九十百]{1,4}|第\s*[0-9０-９一二三四五六七八九十百]+\s*[冊册卷部本])\s*[·・．.\-—、:：\s](?![0-9０-９])/;   // not 1-1 公司社會責任 (a section number)
 function buildBook({ title, author = '', paras, toc, sample = false, id }) {
   const breaks = new Set(toc.map(e => e.pi).filter(x => x != null));
-  const { posts, p2p } = chunk(paras, breaks);
+  const { posts, p2p } = chunk(paras, breaks); unmark(posts);
   const T = toc.filter(e => e.pi != null && e.t).map((e, k) => ({ t: e.t.replace(/\s+/g, ' ').trim(), d: e.d, p: e.pi < p2p.length ? p2p[e.pi] : posts.length, k }))
     .sort((a, b) => a.p - b.p || a.k - b.k).map(({ t, d, p }) => ({ t, d, p }));
   let ud = -1, units = null;
@@ -398,6 +433,10 @@ function buildBook({ title, author = '', paras, toc, sample = false, id }) {
     if (nums.length >= 4 && nums.length >= lv.length * 0.6) {
       ud = d;
       units = nums.map((e, i) => ({ t: e.t, s: e.p, e: i + 1 < nums.length ? nums[i + 1].p : posts.length }));
+      const last = units[units.length - 1];   // an unnumbered part after the last numbered chapter (附錄) is a volume of its own
+      for (const e of lv.filter(e => e.p > last.s && !NUM_RE.test(e.t))) {
+        const u = units[units.length - 1]; if (posts.length - e.p >= 10 && e.p - u.s >= 1) { u.e = e.p; units.push({ t: e.t, s: e.p, e: posts.length }); }
+      }
       if (units[0].s > 0) units.unshift({ t: '卷首・總目錄', s: 0, e: units[0].s });
       units = units.filter(u => u.e > u.s);
     }
@@ -608,6 +647,10 @@ const HEAD_RE = /^\s*(第\s*[0-9０-９零〇一二三四五六七八九十百�
 //   [解] (A)錯。…    ← explanation; (A)… lines are tied to that option
 //   [/題]
 //   [圖] 原書第 21 頁的圖表 | data:image/png;base64,…   ← a picture (a table, a figure) shown in the post
+//   [問] 8 | 106 薦升   ← an essay question: number | source, its text, [/問]. One post, with room for your own answer
+//   **重點**              ← bold;   > 引文 ← a quoted line, shown in a card;   〔註3〕… ← a note, small and gray
+//   #### 一、意義         ← headings go four levels deep;   U+2028 ← a line break inside one paragraph
+const ESTART = /^\s*\[問\]\s*(.*)$/, EEND = /^\s*\[\/問\]\s*$/;
 const PIC = /^\s*\[圖\]\s*(?:(.*?)\s*[|｜]\s*)?(data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+)\s*$/;
 const QSTART = /^\s*\[題\]\s*(.*)$/, QEND = /^\s*\[\/題\]\s*$/, QOPT = /^\s*[(（]([A-H])[)）]\s*(.*)$/;
 function parseQ(head, body) {
@@ -647,11 +690,13 @@ async function parseTxt(file) {
   const latin = (text.slice(0, 20000).match(/[a-z]/gi) || []).length > 8000;
   const blocks = blank > lines.length * 0.15 && latin && avg < 100;
   const paras = [], toc = [];
-  const mdMode = /^#{1,3}\s+\S/m.test(text);   // file marks its own headings
+  const mdMode = /^#{1,4}\s+\S/m.test(text);   // file marks its own headings
   const push = raw => {
     let x = norm(raw); if (!x) return;
-    const md = x.match(/^(#{1,3})\s+(.+)$/);   // Markdown-style headings: # chapter, ## section
-    if (md) { x = md[2].trim(); toc.push({ t: x, d: md[1].length - 1, pi: paras.length }); paras.push({ x, h: true }); return; }
+    const md = x.match(/^(#{1,4})\s+(.+)$/);   // Markdown-style headings: # chapter, ## section
+    x = x.replace(/\*\*([^*\n]+?)([。．，、；！？…」』）]*)\*\*/g, md ? '$1$2' : B0 + '$1' + B1 + '$2');   // closing marks stay outside: a post never starts with one
+    if (!md && /^>\s/m.test(x)) { paras.push({ x: x.split('\n').map(l => l.replace(/^>\s+/, QT)).join('\n'), h: false }); return; }
+    if (md) { x = x.slice(md[1].length).trim(); toc.push({ t: x, d: md[1].length - 1, pi: paras.length }); paras.push({ x, h: true }); return; }
     const h = !mdMode && x.length <= 40 && HEAD_RE.test(x) && !/[。，！？；,!?;]/.test(x.slice(0, -1)) && !/[。，；,;]$/.test(x);
     if (h) toc.push({ t: x, d: 0, pi: paras.length });
     paras.push({ x, h });
@@ -660,6 +705,13 @@ async function parseTxt(file) {
   else for (let n = 0; n < lines.length; n++) {
     const pm = lines[n].startsWith('[圖]') && lines[n].match(PIC);
     if (pm) { paras.push({ x: '', im: [{ src: pm[2], c: (pm[1] || '').trim() }] }); continue; }
+    const em = lines[n].match(ESTART);
+    if (em) {
+      const body = []; while (++n < lines.length && !EEND.test(lines[n])) if (lines[n].trim()) body.push(norm(lines[n]).replace(/\*\*/g, ''));
+      const [no, ...src] = em[1].split(/\s*[|｜]\s*/);
+      if (body.length) paras.push({ x: body.join('\n'), h: false, e: { n: no.trim(), src: src.join(' | ').trim() } });
+      continue;
+    }
     const m = lines[n].match(QSTART);
     if (!m) { push(lines[n]); continue; }
     const body = []; while (++n < lines.length && !QEND.test(lines[n])) body.push(lines[n]);
@@ -754,10 +806,16 @@ function rebuild() {
   }
 }
 function unitOf(b, i) { for (const u of b._units) if (i >= u.s && i < u.e) return u; return b._units[b._units.length - 1]; }
+// 一、意義 says little by itself: 執行契約 · 意義
+function chapterName(T, k, u, ud) {
+  const e = T[k], m = e.t.match(/^[一二三四五六七八九十]{1,3}、\s*(.+)$/); if (!m) return e.t;
+  for (let j = k - 1; j >= 0 && T[j].p >= u.s; j--) if (T[j].d < e.d) return T[j].d > ud ? T[j].t.replace(/^第.{1,3}[編章節講項]\s*/, '') + ' · ' + m[1] : e.t;
+  return e.t;
+}
 function chapterOf(b, u, i) {
   const T = b.toc; let lo = 0, hi = T.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (T[m].p <= i) { k = m; lo = m + 1; } else hi = m - 1; }
-  for (; k >= 0; k--) { const e = T[k]; if (e.p < u.s) return ''; if (e.d > b.ud && !(b.collection === false && e.t === b.title)) return e.t; }
+  for (; k >= 0; k--) { const e = T[k]; if (e.p < u.s) return ''; if (e.d > b.ud && !(b.collection === false && e.t === b.title)) return chapterName(T, k, u, b.ud); }
   return '';
 }
 const keyOf = (b, i) => b.id + ':' + i;
@@ -769,15 +827,15 @@ const ownBooks = () => S.books.filter(b => !b.sample);
 // label in the text (爭點方向探討：重複起訴禁止原則). A post belongs to a topic when its text
 // mentions it, or when it sits under that heading (a question in the 當事人適格 section).
 // One topic page then shows what every book says about it, and how it is tested.
-const TP_PRE = /^(是否|得否|有無|本件|針對|關於|就|究應|應否|可否|如何|我國|適用|成立)/;
-const TP_SUF = /(之適用|之解釋論|之解釋|之判斷|之審查|之認定|是否合法|之定性|之問題|問題|之爭議|爭議|探討|之審理|之可否|之要件|之許可性|許可性|之合法性)$/;
+const TP_PRE = /^(是否|得否|有無|本件|針對|關於|對於|就|究應|應否|可否|如何|我國|適用|成立)/;
+const TP_SUF = /(之適用|之解釋論|之解釋|之判斷|之審查|之認定|是否合法|之定性|之問題|問題|之爭議|爭議|探討|之審理|之可否|之要件|之許可性|許可性|之合法性|之意義|之概念|之概述|概述|概說)$/;
 const TP_LABEL = /(?:^|\n|。|[（(])\s*(?:[0-9０-９]+\s*[.、．]\s*)?爭點(?:方向|意識)?(?:探討)?\s*[：:]\s*([^\n。？?]{2,60})(?=[。？?\n）)]|$)/g;   // 1.爭點方向探討：… /（爭點方向探討：… / 。爭點：…
-const tpClean = s => s.replace(/[（(][^）)]*[）)]/g, '').replace(/^\s*(?:chapter\s*[0-9]+|爭點\s*[0-9０-９]+|[QＱ]\s*[0-9０-９]+|[0-9０-９]{1,2}\s*-\s*[0-9０-９]{1,2}|第\s*[一二三四五六七八九十百0-9０-９]+\s*[章節節編篇]|[壹貳參肆伍陸柒捌玖拾]+\s*[、．.]|[0-9０-９]+\s*[.、．]|[（(][0-9０-９一二三四五六七八九十]+[）)])\s*/i, '').trim();
+const tpClean = s => s.replace(/[（(][^）)]*[）)]/g, '').replace(/^\s*(?:chapter\s*[0-9]+|爭點\s*[0-9０-９]+|[QＱ]\s*[0-9０-９]+|[0-9０-９]{1,2}\s*-\s*[0-9０-９]{1,2}|第\s*[一二三四五六七八九十百0-9０-９]+\s*[章節節編篇講]|[0-9]{1,3}\s+(?=[\u4e00-\u9fff])|[壹貳參肆伍陸柒捌玖拾]+\s*[、．.]|[一二三四五六七八九十]+\s*、|[0-9０-９]+\s*[.、．]|[（(][0-9０-９一二三四五六七八九十]+[）)])\s*/i, '').trim();
 const tpKey = s => s.replace(/之|\s/g, '');
 // words every chapter uses (審理、類型、判斷標準) and the names of whole laws (公司法) are too broad to be an issue
-const TP_STOP = /^(?:審判|審理|認定|規範|類型|種類|判斷標準|判斷|意義|概念|要件|效力|程序|性質|概論|概說|簡介|定義|範圍|實務|學說|原則|例外|方法|處理|區別|比較|體系|總則|總論|各論|導論|結論|案例|題型|補充|附錄|.{1,5}(?<![方辦])法)$/;
+const TP_STOP = /^(?:審判|審理|認定|規範|類型|種類|判斷標準|判斷|意義|概念|要件|效力|程序|性質|概論|概說|簡介|定義|範圍|實務|學說|原則|例外|方法|處理|區別|比較|體系|總則|總論|各論|導論|結論|案例|題型|補充|附錄|分類|組織|特性|特色|職務|能力|目的|功能|第.[項款]|.{1,5}(?<![方辦])法)$/;
 function tpSegs(t, fromToc) {
-  const out = [], parts = tpClean(t).split(/[、，,；;&＆／\/]|及(?!於)|與|暨/);
+  const out = [], parts = tpClean(t).split(/[、，,；;&＆／\/]|及(?!於)|(?<!參)與|暨/);
   for (let s of parts) {
     s = tpClean(s); let prev;
     do { prev = s; s = s.replace(TP_PRE, '').replace(TP_SUF, '').trim(); } while (s !== prev);
@@ -866,9 +924,18 @@ function topicsOf(b, i) {
 // pictures in a post (a table, a figure): Blobs kept with the book, shown through object URLs
 const imgURLs = new WeakMap();
 function imgURL(im) { let u = imgURLs.get(im); if (!u) { u = URL.createObjectURL(im.b); imgURLs.set(im, u); } return u; }
-function capOf(p) {   // "原書第 133 頁的圖表" ×3 → "原書第 133、134、135 頁的圖表"
-  const cs = [...new Set(p.im.map(m => m.c).filter(Boolean))], pg = cs.map(c => c.match(/^原書第\s*(\S+?)\s*頁的圖表$/));
-  return cs.length > 1 && pg.every(Boolean) ? `原書第 ${pg.map(m => m[1]).join('、')} 頁的圖表` : cs.join('、');
+function capOf(p) {
+  const cs = [...new Set(p.im.map(m => m.c).filter(Boolean))]; if (cs.length < 2) return cs.join('');
+  // "原書第 133 頁的圖表" ×3 → "原書第 133、134、135 頁的圖表"
+  const pg = cs.map(c => c.match(/^原書第\s*(\S+?)\s*頁的圖表$/));
+  if (pg.every(Boolean)) return `原書第 ${pg.map(m => m[1]).join('、')} 頁的圖表`;
+  // "體系圖 1/2：查封（原書第 88 頁）" and "體系圖 2/2：查封（原書第 89 頁）" → "體系圖：查封（原書第 88–89 頁）"
+  const ms = cs.map(c => c.match(/^(\S{2,4}?)(?:\s*\d+\/\d+)?：(.+?)(?:\s*\d+\/\d+)?(?:（原書第\s*(\d+)\s*頁）)?$/));
+  if (!ms.every(Boolean)) return cs.join('、');
+  const kinds = [...new Set(ms.map(m => m[1]))], names = new Map(), pages = [...new Set(ms.map(m => +m[3]).filter(Boolean))].sort((x, y) => x - y);
+  for (const m of ms) { const k = m[2].replace(/\s/g, ''); if (!names.has(k) || names.get(k).length < m[2].length) names.set(k, m[2]); }
+  const runs = []; for (const n of pages) { const r = runs[runs.length - 1]; if (r && r[1] === n - 1) r[1] = n; else runs.push([n, n]); }
+  return `${kinds.join('、')}：${[...names.values()].join('、')}` + (pages.length ? `（原書第 ${runs.map(r => r[0] === r[1] ? r[0] : r.join('–')).join('、')} 頁）` : '');
 }
 function mediaHTML(p) {
   if (!p.im || !p.im.length) return '';
@@ -899,9 +966,28 @@ function hl(s, q) {
   const qe = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return e.replace(new RegExp(qe, 'gi'), m => `<mark>${m}</mark>`);
 }
+// a post's text with its bold parts, quote cards and notes
+function richHTML(p, q) {
+  const x = p.x, B = (p.f && p.f.b) || [], Q = (p.f && p.f.q) || [], out = []; let at = 0, prev = 0;
+  for (const line of x.split('\n')) {
+    const s = at, e = at + line.length; at = e + 1;
+    let h = '', k = s;
+    for (const [a, z] of B) { const f = Math.max(a, s), t = Math.min(z, e); if (f >= t) continue; h += hl(x.slice(k, f), q) + `<b>${hl(x.slice(f, t), q)}</b>`; k = t; }
+    h += hl(x.slice(k, e), q);
+    const kind = Q.some(([a, z]) => a <= s && e <= z) ? 'qt' : /^〔註[0-9]+〕/.test(line) ? 'fn' : '';
+    h = h.replace(/〔註([0-9]+)〕/g, '<sup>註$1</sup>');
+    const last = out[out.length - 1];
+    // paragraphs stand a little apart; short lines (a verse, a list) stay together
+    if (last && last.kind === kind) last.h += (Math.max(prev, line.length) > 24 ? '<i class="gap"></i>' : '\n') + h; else out.push({ kind, h });
+    prev = line.length;
+  }
+  return out.map(g => g.kind ? `<div class="${g.kind}">${g.h}</div>` : `<div>${g.h}</div>`).join('');
+}
 const nameHTML = (b, u) => b.collection
   ? `<b class="bk">${esc(b.title)}</b><span class="chev">›</span><b>${esc(u.t)}</b>`
   : `<b>${esc(b.title)}</b>`;
+// an essay question has no answer in the book: the note on it is your own answer
+const essayHTML = note => note ? `<div class="mynote"><b>我的擬答</b>\n${esc(note.text)}</div>` : '<button class="pill essay" data-act="note">寫下擬答</button>';
 function postHTML(b, i, o = {}) {
   const p = b.posts[i]; if (!p) return '';
   if (p.q) return qPostHTML(b, i, o);
@@ -912,9 +998,9 @@ function postHTML(b, i, o = {}) {
   return `<article class="post${o.seq ? ' seq' : ''}${o.reply ? ' qz reply' : ''}" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}"${o.reply ? ` data-q="${esc(o.q)}"` : ''}>
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div>${o.seq ? '' : '<div class="mini"></div>'}</div>
   <div class="body">
-    <div class="meta">${name}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
-    ${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${hl(p.x, o.q)}</div>` : ''}${mediaHTML(p)}${topicHTML(b, i)}
-    ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
+    <div class="meta">${name}${p.e ? '<span class="tag">考題</span>' : ''}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
+    ${p.e ? `<div class="qlead">${['申論題' + (p.e.n ? ' ' + p.e.n : ''), p.e.src].filter(Boolean).map(esc).join(' · ')}</div>` : ''}${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${richHTML(p, o.q)}</div>` : ''}${mediaHTML(p)}${p.e ? essayHTML(note) : ''}${topicHTML(b, i)}
+    ${note && o.showNote && !p.e ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
       <button class="act ic like${liked ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
       <button class="act ic note${note ? ' on' : ''}" data-act="note" aria-label="寫筆記">${I.bubble}</button>
@@ -1110,7 +1196,7 @@ function openTopic(k) {
 function renderTopic() {
   const T = topicIndex(), t = T.byKey.get(S.topic);
   if (!t) { S.tab = S.topicBack || 'foryou'; return render(); }
-  const exp = t.posts.filter(([b, i]) => !b.posts[i].q), qs = t.posts.filter(([b, i]) => b.posts[i].q);
+  const isQ = ([b, i]) => b.posts[i].q || b.posts[i].e, exp = t.posts.filter(x => !isQ(x)), qs = t.posts.filter(isQ);
   const books = [...new Set(t.posts.map(([b]) => b))];
   // other issues that come up in the same posts
   const co = new Map();
@@ -1192,13 +1278,14 @@ function numQuiz(full) {
   return { ans: n + m[2], opts: shuffle([n, ...alt].map(v => v + m[2])), at: m.index, len: m[0].length };
 }
 function makeQuiz(b, i) {
-  const p = b.posts[i]; if (!p || p.q || p.im) return null;
+  const p = b.posts[i]; if (!p || p.q || p.e || p.im) return null;
   const full = fullText(p); if (full.length < 30) return null;
   if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
   const T = termTable(b, unitOf(b, i)), c = new Map();
   grams(full, g => { if (T.good.has(g)) c.set(g, T.good.get(g)); });
+  const key = p.f && p.f.b ? p.f.b.map(([s, e]) => p.x.slice(s, e)).join('\n') : '';   // the book's own bold: what it wants remembered
   const common = T.docs * 0.12;   // the book's own subject (民事訴訟法) is in every other post: too easy
-  const ranked = [...c.keys()].map(g => [g, Math.min(g.length, 5) * Math.log2(1 + c.get(g)) * (c.get(g) > common ? 0.25 : 1) * (g.length < 3 ? 0.4 : 1) * (0.6 + Math.random() * 0.8)]).sort((x, y) => y[1] - x[1]);
+  const ranked = [...c.keys()].map(g => [g, Math.min(g.length, 5) * Math.log2(1 + c.get(g)) * (c.get(g) > common ? 0.25 : 1) * (g.length < 3 ? 0.4 : 1) * (key.includes(g) ? 2.5 : 1) * (0.6 + Math.random() * 0.8)]).sort((x, y) => y[1] - x[1]);
   for (const [g] of ranked.slice(0, 5)) {
     const pool = shuffle((T.byLen[g.length] || []).slice(0, 120));
     if (pool.length < 12) for (const L of [g.length - 1, g.length + 1]) pool.push(...shuffle((T.byLen[L] || []).slice(0, 60)));
@@ -1399,8 +1486,8 @@ function threadSheet(b, i) {
 }
 function noteSheet(b, i) {
   const k = keyOf(b, i), p = b.posts[i], cur = S.st.notes[k];
-  const el = openSheet(sheetHead('寫一則筆記') + `<div class="sheet-b"><blockquote class="q">${esc((p.h ? p.h + '\n' : '') + p.x)}</blockquote>
-    <textarea class="note" id="notetx" placeholder="這段讓你想到什麼？">${esc(cur ? cur.text : '')}</textarea>
+  const el = openSheet(sheetHead(p.e ? '寫下擬答' : '寫一則筆記') + `<div class="sheet-b"><blockquote class="q">${esc((p.h ? p.h + '\n' : '') + p.x)}</blockquote>
+    <textarea class="note" id="notetx" placeholder="${p.e ? '爭點、實務與學說、結論……' : '這段讓你想到什麼？'}">${esc(cur ? cur.text : '')}</textarea>
     <div class="row-end" style="margin-top:12px">${cur ? '<button class="pill" data-act="notedel">刪除</button>' : ''}<button class="pill solid" data-act="notesave">儲存</button></div></div>`);
   el._k = k; setTimeout(() => el.querySelector('#notetx').focus(), 50);
 }
