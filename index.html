@@ -225,6 +225,9 @@ input.field:focus{border-color:var(--fg2)}
 .syncbox .sybody{padding:0 20px 8px}
 .syncbox .hint{margin-top:4px}
 .syncbox .hint.err{color:var(--accent)}
+.bkbox{border-bottom:1px solid var(--line)}
+.bkbox>:is(.hint,.row-end,.mynote,.q){margin-left:20px;margin-right:20px}
+.bkbox>.hint{margin-top:4px}
 textarea.note{width:100%;min-height:130px;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.6;outline:0}
 textarea.note:focus{border-color:var(--fg2)}
 blockquote.q{margin:0 0 14px;padding:10px 14px;border-left:3px solid var(--line2);color:var(--fg2);font-size:14px;line-height:1.65;max-height:9.5em;overflow:hidden;white-space:pre-wrap}
@@ -330,6 +333,16 @@ const DB = {
   books() { return this.tx('books', 'readonly', s => s.getAll()).catch(() => []); },
   put(b) { return this.tx('books', 'readwrite', s => s.put(b)); },
   del(id) { return this.tx('books', 'readwrite', s => s.delete(id)).catch(() => {}); },
+  // a new version of a book, with the record moved to it: all of it is stored, or nothing changes
+  swap(book, oldId, state, sync) {
+    if (!this.db) return Promise.resolve();
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(['books', 'kv'], 'readwrite'), fail = () => rej(t.error || new Error('swap'));
+      t.oncomplete = () => res(); t.onerror = fail; t.onabort = fail;
+      try { t.objectStore('books').put(book); t.objectStore('books').delete(oldId); t.objectStore('kv').put(state, 'state'); t.objectStore('kv').put(sync, 'sync'); }
+      catch (e) { try { t.abort(); } catch (x) {} rej(e); }
+    });
+  },
   get(k) { return this.tx('kv', 'readonly', s => s.get(k)).catch(() => undefined); },
   set(k, v) { return this.tx('kv', 'readwrite', s => s.put(v, k)).catch(() => {}); },
 };
@@ -337,7 +350,8 @@ const DB = {
 /* ================= app state ================= */
 const S = {
   books: [], units: [], unitByKey: new Map(),
-  st: { likes: {}, marks: {}, notes: {}, progress: {}, lastUnit: null, quiz: {} },
+  // lost: notes and likes whose text is not in the book's new version; wait: records of books not on the shelf now
+  st: { likes: {}, marks: {}, notes: {}, progress: {}, lastUnit: null, quiz: {}, lost: {}, wait: {}, backupAt: 0 },
   tab: 'foryou', q: '', seen: new Set(), loadMore: null, endHTML: '', savedFilter: 'all',
   seq: null, // {u, lo, hi}
   terms: new Map(), qseen: new Set(), fyN: 0,
@@ -442,7 +456,7 @@ function buildBook({ title, author = '', paras, toc, sample = false, id }) {
     }
   }
   if (!units || !units.length) { ud = -1; units = [{ t: title, s: 0, e: posts.length }]; }
-  return { id: id || 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title, author, collection: ud >= 0, ud, posts, toc: T, units, added: Date.now(), sample };
+  return { id: id || newId(), title, author, collection: ud >= 0, ud, posts, toc: T, units, added: Date.now(), sample };
 }
 
 /* ================= pictures ================= */
@@ -822,6 +836,101 @@ const keyOf = (b, i) => b.id + ':' + i;
 function parseKey(k) { const j = k.lastIndexOf(':'); const b = S.books.find(x => x.id === k.slice(0, j)); return b ? { b, i: +k.slice(j + 1) } : null; }
 const ownBooks = () => S.books.filter(b => !b.sample);
 
+/* ================= the reading record follows the text ================= */
+// The same title is the same book. When its text changes (a better conversion, a new edition), likes, marks,
+// notes, answers and progress move to the posts that say the same thing: a post is found again by the short
+// runs of characters it shares with the new version, not by its number. The same code puts back the record
+// of a book that was taken off the shelf, and a backup.
+const REC = ['likes', 'marks', 'notes', 'quiz'];
+const plain = s => s.replace(/[^\p{L}\p{N}]+/gu, '');
+const recText = p => fullText(p) + (p.im ? '\n' + p.im.map(m => m.c || '').join('\n') : '');
+const tsOf = v => typeof v === 'number' ? v : (v && v.ts) || 0;
+function bookSig(b) {   // what a book says, in a few characters: two versions with as many posts still differ
+  let x = 7, y = 11;
+  const eat = v => { const t = JSON.stringify(v); for (let k = 0; k < t.length; k++) { const c = t.charCodeAt(k); x = Math.imul(x, 31) + c | 0; y = Math.imul(y, 131) + c | 0; } };
+  for (const p of b.posts) eat([p.h, p.x, p.q, p.e, p.f, p.im && p.im.map(m => [m.w, m.h, m.c, m.b && m.b.size])]);
+  eat([b.toc, b.units.map(u => [u.t, u.s, u.e])]);
+  return (x >>> 0).toString(36) + (y >>> 0).toString(36);
+}
+// items: [{ i, t: text, q: is it a question }] out of a version with n posts → for each, { j, ok }: the post
+// in the new version, and whether it really is that text (if not, j is only about where it would be)
+function matchPosts(items, n, posts) {
+  const G = 6, runs = new Map(), same = new Map(), N = posts.length;
+  const said = posts.map(p => plain(recText(p)));
+  said.forEach((s, j) => {
+    if (!s) return;
+    if (same.has(s)) same.get(s).push(j); else same.set(s, [j]);
+    for (let k = 0; k + G <= s.length; k++) {
+      const g = s.substr(k, G), l = runs.get(g);
+      if (l === undefined) runs.set(g, [j]); else if (l && l[l.length - 1] !== j) { if (l.length < 3) l.push(j); else runs.set(g, null); }   // in more than three posts: a set phrase, says little
+    }
+  });
+  const found = items.map(it => {
+    const s = plain(it.t); let c = same.get(s);
+    if (!c) {
+      const votes = new Map(); let total = 0;
+      for (let k = 0; k + G <= s.length; k++) { total++; const l = runs.get(s.substr(k, G)); if (l) for (const j of l) votes.set(j, (votes.get(j) || 0) + 1); }
+      const best = Math.max(0, ...votes.values());
+      if (best < Math.max(1, total * 0.2)) return [];
+      c = [...votes].filter(([, v]) => v >= best * 0.6).map(([j]) => j);
+    }
+    const kind = c.filter(j => !!posts[j].q === !!it.q); return kind.length ? kind : c;
+  });
+  const anchors = []; items.forEach((it, k) => { if (found[k].length === 1) anchors.push([it.i, found[k][0]]); });
+  anchors.sort((a, b) => a[0] - b[0]);
+  const where = i => {   // about where post i would be now, from its neighbours
+    let a = [-1, -1], z = [n, N];
+    for (const x of anchors) { if (x[0] <= i) a = x; else { z = x; break; } }
+    return Math.max(0, Math.min(N - 1, z[1] < a[1] ? a[1] + i - a[0] : Math.round(a[1] + (z[1] - a[1]) * (i - a[0]) / Math.max(1, z[0] - a[0]))));
+  };
+  return items.map((it, k) => {
+    const w = where(it.i), c = found[k], s = plain(it.t);
+    if (!c.length && s && s.length <= 30)   // a heading alone (二、範圍) that now opens a longer post nearby
+      for (let d = 0; d <= Math.max(10, N * 0.02); d++) for (const j of [w + d, w - d]) if (said[j] && said[j].includes(s)) return { j, ok: true };
+    return c.length ? { j: c.reduce((m, j) => Math.abs(j - w) < Math.abs(m - w) ? j : m), ok: true } : { j: w, ok: false };
+  });
+}
+// a book's part of the record with the text each entry belongs to, or null when there is none
+function packRecord(b) {
+  const at = new Map(), bk = SYNC.bookKey(b), stamp = p => SYNC.meta.stamps[p];
+  const item = i => { let o = at.get(i); if (!o) { const p = b.posts[i]; at.set(i, o = { i, t: recText(p).slice(0, 800) }); if (p.q) o.q = 1; } return o; };
+  for (const name of REC) for (const k in S.st[name]) {
+    if (!k.startsWith(b.id + ':')) continue;
+    const i = +k.slice(b.id.length + 1); if (!b.posts[i]) continue;
+    const v = S.st[name][k]; item(i)[name] = [typeof v === 'object' ? { ...v } : v, stamp(name + '/' + bk + ':' + i) || tsOf(v)];
+  }
+  b.units.forEach((u, x) => { const i = S.st.progress[b.id + '#' + x]; if (i != null && b.posts[i]) item(i).at = [S.st.lastUnit === b.id + '#' + x ? 1 : 0, stamp('progress/' + bk + '#' + x) || 0]; });
+  return at.size ? { title: b.title, n: b.posts.length, items: [...at.values()].sort((x, y) => x.i - y.i) } : null;
+}
+// put a packed record on a book: what is newer wins, and nothing already here is taken away
+function applyRecord(rec, b) {
+  const to = matchPosts(rec.items, rec.n, b.posts), bk = SYNC.bookKey(b), put = new Map(), out = { moved: 0, lost: 0 };
+  rec.items.forEach((o, k) => {
+    const { j, ok } = to[k];
+    if (o.at) {
+      const x = Math.max(0, b.units.findIndex(u => j >= u.s && j < u.e)), key = b.id + '#' + x;
+      if (S.st.progress[key] == null || put.get(key) < j) { S.st.progress[key] = j; put.set(key, j); SYNC.seen('progress/' + bk + '#' + x, j, o.at[1]); }
+      if (o.at[0] && !(S.st.lastUnit && S.unitByKey.has(S.st.lastUnit))) S.st.lastUnit = key;
+    }
+    if (!ok) {   // that text is gone from the book: keep it, with what was written on it
+      if (o.notes || o.marks || o.likes) {
+        const v = { b: rec.title, t: o.t.slice(0, 300), ts: Math.max(...['notes', 'marks', 'likes'].map(x => o[x] ? tsOf(o[x][0]) : 0)) };
+        if (o.notes) v.note = o.notes[0].text; if (o.marks) v.mark = 1; if (o.likes) v.like = 1;
+        S.st.lost[(hash(rec.title + '|' + plain(o.t)) >>> 0).toString(36)] = v; out.lost++;
+      }
+      return;
+    }
+    for (const name of REC) {
+      if (!o[name] || (name === 'quiz' && !!o.q !== !!b.posts[j].q)) continue;
+      let [v, t] = o[name]; const key = b.id + ':' + j, path = name + '/' + bk + ':' + j, cur = S.st[name][key], mine = put.get(path);
+      if (cur && mine && name === 'notes') { v = { text: cur.text + '\n\n' + v.text, ts: Math.max(cur.ts, v.ts) }; t = Math.max(t, mine); }   // two noted posts are one post now
+      else if (cur && tsOf(cur) >= tsOf(v)) continue;
+      S.st[name][key] = v; put.set(path, t || 1); SYNC.seen(path, v, t); out.moved++;
+    }
+  });
+  return out;
+}
+
 /* ================= topics (Threads 主題標籤) ================= */
 // A topic is an issue the books name themselves: a section heading (壹、當事人適格) or an issue
 // label in the text (爭點方向探討：重複起訴禁止原則). A post belongs to a topic when its text
@@ -1016,6 +1125,7 @@ function setTabs() { document.querySelectorAll('.tab').forEach(t => t.setAttribu
 function notice() {
   const n = $('#notice');
   if (!ownBooks().length && (S.tab === 'foryou' || S.tab === 'seq' || S.tab === 'review')) n.innerHTML = `<div class="note-line">目前是內建範例（公有領域古文）。<button data-act="import">匯入你自己的 EPUB / TXT / PDF</button> 後，推薦流只會出現你的書。</div>`;
+  else if (backupDue() && (S.tab === 'foryou' || S.tab === 'review' || S.tab === 'saved')) n.innerHTML = `<div class="note-line">${S.st.backupAt ? `上次備份是 ${backupDue()} 天前。` : '你的筆記和紀錄還沒備份過。'}<button data-act="backup">匯出備份</button></div>`;
   else n.innerHTML = '';
 }
 function setLoader(fn, endHTML = '') {
@@ -1137,6 +1247,9 @@ function trackSeq() {
 }
 
 /* ---- 收藏 ---- */
+const lostHTML = ([k, v]) => `<section class="bkbox"><div class="sec-h"><h2>${esc(v.b)}<small>新版的書裡找不到這段${[v.like && '喜歡', v.mark && '收藏', v.note && '筆記'].filter(Boolean).map(x => ' · ' + x).join('')}</small></h2></div>
+  ${v.note ? `<div class="mynote">${esc(v.note)}</div>` : ''}<blockquote class="q">${esc(v.t)}</blockquote>
+  <div class="row-end"><button class="pill" data-act="lostdel" data-k="${esc(k)}">刪除</button><button class="pill" data-act="lostcopy" data-k="${esc(k)}">複製</button></div></section>`;
 function renderSaved() {
   const f = S.savedFilter, items = new Map();
   const add = (k, ts) => { if (!items.has(k) || items.get(k) < ts) items.set(k, ts); };
@@ -1145,9 +1258,11 @@ function renderSaved() {
   if (f === 'all' || f === 'notes') for (const k in S.st.notes) add(k, S.st.notes[k].ts);
   if (f === 'wrong') for (const k in S.st.quiz) if (S.st.quiz[k].last === false) add(k, S.st.quiz[k].ts);
   const list = [...items.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => parseKey(k)).filter(Boolean);
+  const lost = Object.entries(S.st.lost).sort((a, b) => b[1].ts - a[1].ts);
   const chip = (id, t) => `<button class="chip" data-act="sf" data-f="${id}" aria-pressed="${f === id}">${t}</button>`;
-  feed.innerHTML = `<div class="chips">${chip('all', '全部')}${chip('marks', '收藏')}${chip('likes', '喜歡')}${chip('notes', '筆記')}${chip('wrong', '答錯')}</div>` +
-    (list.length ? '' : f === 'wrong' ? `<div class="empty"><b>沒有答錯的題目</b>在「複習」或動態裡答錯的選擇題、填空題，會收在這裡。</div>` : `<div class="empty"><b>這裡還沒有東西</b>在任何一則書摘按愛心、書籤或寫筆記，就會收進來。</div>`);
+  feed.innerHTML = `<div class="chips">${chip('all', '全部')}${chip('marks', '收藏')}${chip('likes', '喜歡')}${chip('notes', '筆記')}${chip('wrong', '答錯')}${lost.length || f === 'lost' ? chip('lost', `找不到原文 ${lost.length}`) : ''}</div>` +
+    (f === 'lost' ? lost.map(lostHTML).join('') : '') +
+    (list.length || (f === 'lost' && lost.length) ? '' : f === 'wrong' ? `<div class="empty"><b>沒有答錯的題目</b>在「複習」或動態裡答錯的選擇題、填空題，會收在這裡。</div>` : `<div class="empty"><b>這裡還沒有東西</b>在任何一則書摘按愛心、書籤或寫筆記，就會收進來。</div>`);
   let n = 0;
   setLoader(list.length ? () => { let h = ''; const to = Math.min(list.length, n + 15); for (; n < to; n++) h += postHTML(list[n].b, list[n].i, { showNote: true }); feed.insertAdjacentHTML('beforeend', h); return n < list.length; } : null);
 }
@@ -1160,9 +1275,9 @@ function unitRow(u) {
 }
 function renderShelf() {
   setLoader(null);
-  if (!S.books.length) { feed.innerHTML = SYNC.html() + emptyHTML(); return; }
+  if (!S.books.length) { feed.innerHTML = SYNC.html() + backupHTML() + emptyHTML(); return; }
   const books = [...S.books].sort((a, b) => (a.sample - b.sample) || (b.added - a.added));
-  feed.innerHTML = SYNC.html() + books.map(b => `<section class="group">
+  feed.innerHTML = SYNC.html() + backupHTML() + books.map(b => `<section class="group">
     <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 條書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
     <button class="pill" data-act="delbook" data-b="${esc(b.id)}">移除</button></div>
     ${b._units.map(unitRow).join('')}</section>`).join('') +
@@ -1496,7 +1611,7 @@ function importSheet() {
     <label class="drop" id="drop"><input type="file" id="filein" accept=".epub,.txt,.pdf,.md,application/epub+zip,text/plain,application/pdf" multiple hidden>${I.cloud}<b>選擇檔案或拖到這裡</b><span>EPUB ≤ 512 MB · 文字版 PDF ≤ 80 MB · TXT ≤ 40 MB</span></label>
     <p class="hint">目錄有編號的合集（例如「001 · 書名」「第一冊」）會自動分冊。匯入後，推薦流只會出現你自己的書。</p>
     <div id="imp"></div>
-    <p class="lock">${I.lock}檔案在瀏覽器內解析，不會上傳到伺服器</p></div>`);
+    <p class="lock">${I.lock}${SYNC.user ? '檔案在瀏覽器內解析；已登入同步，書也會存進你的雲端空間' : '檔案在瀏覽器內解析，不會上傳到伺服器'}</p></div>`);
   const drop = el.querySelector('#drop'), input = el.querySelector('#filein');
   input.addEventListener('change', () => { if (input.files.length) importFiles([...input.files]); input.value = ''; });
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
@@ -1504,7 +1619,7 @@ function importSheet() {
   return el;
 }
 function confirmSheet(title, body, okLabel, onOk) {
-  const el = openSheet(sheetHead(title) + `<div class="sheet-b"><p class="hint" style="margin-top:0">${body}</p><div class="row-end"><button class="pill" data-act="close">取消</button><button class="pill solid" data-act="ok">${okLabel}</button></div></div>`);
+  const el = openSheet(sheetHead(title) + `<div class="sheet-b"><p class="hint" style="margin-top:0">${body}</p><div class="row-end">${onOk ? '<button class="pill" data-act="close">取消</button>' : ''}<button class="pill solid" data-act="ok">${okLabel}</button></div></div>`);
   el._ok = onOk;
 }
 
@@ -1513,7 +1628,7 @@ const LIMIT = { epub: 512, pdf: 80, txt: 40, md: 40 };
 async function importFiles(files) {
   let el = scrim && scrim.querySelector('#imp') ? scrim.firstElementChild : importSheet();
   const box = el.querySelector('#imp');
-  let okAny = false;
+  let okAny = false, added = null;
   for (const file of files) {
     const row = document.createElement('div'); row.className = 'st';
     row.innerHTML = `<b>${esc(file.name)}</b><span>準備中…</span>`; box.appendChild(row);
@@ -1525,35 +1640,123 @@ async function importFiles(files) {
       status('讀取中…'); await tick();
       const book = ext === 'epub' ? await parseEpub(file, status) : ext === 'pdf' ? await parsePdf(file, status) : await parseTxt(file);
       if (!book.posts.length) throw new Error(ext === 'pdf' ? '沒有讀到文字（可能是掃描版）' : '沒有讀到文字');
+      book.sig = bookSig(book);
       const same = S.books.find(x => !x.sample && x.title === book.title);
-      if (same && SYNC.bookKey(same) === SYNC.bookKey(book)) { row.classList.add('ok'); status('書架上已經有這本'); continue; }
-      if (same) await removeBook(same);   // a new version of a book on the shelf replaces it
+      if (same && (same.sig || bookSig(same)) === book.sig) { row.classList.add('ok'); status('書架上已經有這本，內容相同'); continue; }
       status('儲存中…');
-      try { await DB.put(book); } catch (e) { console.warn(e); }
-      S.books.push(book); rebuild(); okAny = true;
-      row.classList.add('ok'); status(`完成 · ${fmt(book.posts.length)} 條${book.collection ? ` · ${book.units.length} 冊` : ''}`);
+      const r = same ? await replaceBook(same, book) : await addBook(book);
+      okAny = true; if (!same) added = book;
+      row.classList.add('ok'); status(`${same ? '已換成新版' : '完成'} · ${fmt(book.posts.length)} 條${book.collection ? ` · ${book.units.length} 冊` : ''}${r && r.moved ? ` · 保留 ${fmt(r.moved)} 筆紀錄` : ''}${r && r.lost ? ` · ${fmt(r.lost)} 筆找不到原文，放在「收藏」` : ''}${DB.db ? '' : '（這個瀏覽器不能存檔，關掉就會消失）'}`);
     } catch (e) {
       console.error(e); row.classList.add('err'); status(e.message || '解析失敗');
     }
   }
   if (okAny) {
     S.seen.clear();
-    const last = S.books[S.books.length - 1];
-    S.st.lastUnit = last.id + '#0'; saveState();
+    if (added) { const u = S.unitByKey.get(S.st.lastUnit); if (!u || u.book !== added) S.st.lastUnit = added.id + '#0'; }   // a new version keeps your place
+    saveState();
     if (scrim) { const end = document.createElement('div'); end.className = 'row-end'; end.style.marginTop = '14px'; end.innerHTML = `<button class="pill" data-act="tab" data-tab="shelf">看書架</button><button class="pill solid" data-act="tab" data-tab="foryou">開始滑</button>`; box.appendChild(end); }
     render(false);
   }
 }
 
-async function removeBook(bk) {   // off this device, with its reading record here (the cloud keeps its copy of the record)
+const noRoom = e => new Error(e && e.name === 'QuotaExceededError' ? '這台裝置的空間不夠，沒有存進去' : '存檔失敗，沒有存進去');
+async function addBook(book) {   // a book that was not on the shelf; a record kept from before goes back on it
+  try { await DB.put(book); } catch (e) { console.warn(e); throw noRoom(e); }
+  S.books.push(book); rebuild();
+  const rec = S.st.wait[book.title]; if (!rec) return null;
+  const r = applyRecord(rec, book); delete S.st.wait[book.title]; saveState();
+  return r;
+}
+async function replaceBook(old, book) {   // a new version of a book on the shelf: its record moves to the new text
+  const was = { st: structuredClone(S.st), meta: structuredClone(SYNC.meta), books: S.books };
+  if (S.books.some(x => x.id === book.id)) book.id = newId();
+  clearTimeout(saveT);
+  const rec = packRecord(old);
+  if (SYNC.bookKey(old)) (SYNC.meta.done ||= {})[SYNC.bookKey(old)] = 1;
+  dropRecord(old);
+  S.books = [...S.books.filter(x => x !== old), book]; rebuild();
+  const r = rec ? applyRecord(rec, book) : { moved: 0, lost: 0 };
+  try { await DB.swap(stored(book), old.id, S.st, SYNC.meta); }
+  catch (e) { console.warn(e); S.st = was.st; SYNC.meta = was.meta; S.books = was.books; rebuild(); throw new Error(noRoom(e).message + '；原本的版本還在'); }
+  saveState();
+  return r;
+}
+const newId = () => 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const stored = b => { const o = {}; for (const k in b) if (!k.startsWith('_')) o[k] = b[k]; return o; };   // without what rebuild() works out
+function dropRecord(bk) {   // its reading record, on this device
   SYNC.forget(bk);
-  S.books = S.books.filter(x => x !== bk); await DB.del(bk.id);
-  for (const store of [S.st.likes, S.st.marks, S.st.notes, S.st.quiz]) for (const kk of Object.keys(store)) if (kk.startsWith(bk.id + ':')) delete store[kk];
+  for (const name of REC) for (const kk of Object.keys(S.st[name])) if (kk.startsWith(bk.id + ':')) delete S.st[name][kk];
   for (const kk of Object.keys(S.st.progress)) if (kk.startsWith(bk.id + '#')) delete S.st.progress[kk];
   if (S.st.lastUnit && S.st.lastUnit.startsWith(bk.id + '#')) S.st.lastUnit = null;
-  if (bk.sample) S.st.sampleRemoved = true;
-  saveState(); rebuild();
 }
+async function removeBook(bk) {   // off this device; its record waits for the book to come back
+  const rec = bk.sample ? null : packRecord(bk); if (rec) S.st.wait[bk.title] = rec;
+  dropRecord(bk);
+  if (bk.sample) S.st.sampleRemoved = true;
+  S.books = S.books.filter(x => x !== bk); rebuild();
+  await DB.set('state', S.st); await DB.del(bk.id);
+  saveState();
+}
+
+/* ================= backup ================= */
+// One small file with the whole reading record and the text each entry belongs to, without the books.
+// Putting it back never takes anything away, and works on a newer version of a book too.
+const BACKUP_DAYS = 14;
+function makeBackup(now = Date.now()) {
+  const books = ownBooks().map(packRecord).filter(Boolean), have = new Set(ownBooks().map(b => b.title));
+  for (const t in S.st.wait) if (!have.has(t)) books.push(S.st.wait[t]);
+  return { app: 'chuandu', v: 1, at: now, books, lost: S.st.lost };
+}
+function readBackup(d) {
+  const okRec = r => r && typeof r.title === 'string' && r.n >= 0 && Array.isArray(r.items) && r.items.every(o => o && Number.isInteger(o.i) && typeof o.t === 'string');
+  if (!d || d.app !== 'chuandu' || !Array.isArray(d.books) || !d.books.every(okRec)) throw new Error('這不是串讀的備份檔');
+  if (d.v > 1) throw new Error('這份備份來自較新的版本，請先更新 App');
+  const r = { moved: 0, lost: 0, waiting: [] };
+  for (const rec of d.books) {
+    const b = ownBooks().find(x => x.title === rec.title);
+    if (!b) { S.st.wait[rec.title] ||= rec; r.waiting.push(rec.title); continue; }
+    const x = applyRecord(rec, b); r.moved += x.moved; r.lost += x.lost;
+  }
+  for (const k in d.lost || {}) S.st.lost[k] ||= d.lost[k];
+  return r;
+}
+function backupDue(now = Date.now()) {   // days since the last backup (or since the first thing worth one), when that is too long
+  const ts = ['notes', 'marks', 'likes', 'quiz'].flatMap(n => Object.values(S.st[n]).map(tsOf)).filter(Boolean);
+  if (!ts.length) return 0;
+  const d = Math.floor((now - (S.st.backupAt || Math.min(...ts))) / 864e5);
+  return d >= BACKUP_DAYS ? d : 0;
+}
+async function saveFile(name, text) {   // the share sheet on a phone (an installed app cannot download), a download elsewhere
+  const f = new File([text], name, { type: 'application/json' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+}
+async function exportBackup() {
+  const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  if (!await saveFile(`串讀備份-${day}.json`, JSON.stringify(makeBackup()))) return;
+  S.st.backupAt = Date.now(); saveState(); render(false); toast('備份已匯出');
+}
+function importBackup() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.addEventListener('change', async () => {
+    if (!inp.files[0]) return;
+    try {
+      const r = readBackup(JSON.parse(await inp.files[0].text())); saveState(); render(false);
+      confirmSheet('備份已還原', `放回 ${fmt(r.moved)} 筆紀錄。${r.lost ? `${fmt(r.lost)} 筆找不到原文，放在「收藏 › 找不到原文」。` : ''}${r.waiting.length ? `還沒匯入的書：${r.waiting.map(esc).join('、')}。匯入之後，紀錄會自動放回去。` : ''}`, '知道了', null);
+    } catch (e) { toast(e instanceof SyntaxError ? '這不是串讀的備份檔' : e.message || '還原失敗'); }
+  });
+  inp.click();
+}
+const backupHTML = () => {
+  const at = S.st.backupAt ? new Date(S.st.backupAt).toLocaleDateString('zh-Hant') : '';
+  return `<section class="bkbox"><div class="sec-h"><h2>備份<small>${at ? '上次 ' + at : '還沒備份過'}</small></h2></div>
+    <p class="hint">喜歡、收藏、筆記、答題紀錄和進度存成一個小檔案，不含書。</p>
+    <div class="row-end"><button class="pill" type="button" data-act="restore">還原</button><button class="pill solid" type="button" data-act="backup">匯出備份</button></div></section>`;
+};
 
 /* ================= events ================= */
 document.addEventListener('click', async e => {
@@ -1595,17 +1798,21 @@ document.addEventListener('click', async e => {
     case 'topicback': if (S.topicTrail && S.topicTrail.length) { S.topic = S.topicTrail.pop(); S.topicF = 'all'; } else S.tab = S.topicBack || 'foryou'; render(); break;
     case 'tpf': S.topicF = t.dataset.f; render(false); break;
     case 'clearq': S.q = ''; $('#q').value = ''; S.tab = 'foryou'; render(); break;
-    case 'syncin': case 'syncup': {
-      const em = $('#syemail').value.trim(), pw = $('#sypw').value;
-      if (!em || !pw) { SYNC.err = '請輸入 Email 和密碼'; SYNC.paint(); break; }
-      SYNC.sign(t.dataset.act === 'syncup' ? 'up' : 'in', em, pw); break;
+    case 'syncin': case 'syncreset': {
+      const em = $('#syemail').value.trim(), pw = $('#sypw').value, reset = act === 'syncreset';
+      if (!em || (!pw && !reset)) { SYNC.err = reset ? '請先輸入 Email' : '請輸入 Email 和密碼'; SYNC.paint(); break; }
+      SYNC.sign(reset ? 'reset' : 'in', em, pw); break;
     }
+    case 'backup': exportBackup(); break;
+    case 'restore': importBackup(); break;
+    case 'lostcopy': { const v = S.st.lost[t.dataset.k]; if (v) try { await navigator.clipboard.writeText([v.note, v.t].filter(Boolean).join('\n\n')); toast('已複製'); } catch (err) { toast('瀏覽器不允許複製'); } break; }
+    case 'lostdel': confirmSheet('刪除這筆紀錄？', '這則內容在新版的書裡已經找不到，刪除後無法復原。', '刪除', () => { delete S.st.lost[t.dataset.k]; saveState(); render(false); }); break;
     case 'syncout': SYNC.out(); break;
     case 'delbook': {
       const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
       const all = SYNC.user && !bk.sample;
-      confirmSheet('移除這本書？', all ? `「${esc(bk.title)}」會從所有登入同步的裝置移除。喜歡、收藏、筆記與進度會留在雲端，之後重新匯入同一個檔案就會回來。`
-        : `「${esc(bk.title)}」會從這個瀏覽器移除，相關的喜歡、收藏、筆記與進度也會一起刪除。之後可以重新匯入。`, '移除', async () => {
+      confirmSheet('移除這本書？', all ? `「${esc(bk.title)}」會從所有登入同步的裝置移除。喜歡、收藏、筆記與進度會先留著，之後匯入同名的書就會放回去。`
+        : `「${esc(bk.title)}」會從這個瀏覽器移除。${bk.sample ? '' : '喜歡、收藏、筆記與進度會先留著，之後匯入同名的書就會放回去。'}`, '移除', async () => {
         await removeBook(bk); if (all) SYNC.removed(bk); render(false); toast('已移除');
       });
       break;
@@ -1638,15 +1845,18 @@ window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; cover.classList.remove('on'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) importFiles(fs); });
 
 /* ================= sync (reading records across devices) ================= */
-// Books stay on each device (import them from iCloud once); what syncs is the reading record:
-// likes, marks, notes, quiz results, progress. Book ids are random per import, so the record is
-// keyed by a book's title and post count instead, and every entry carries the time it last changed:
+// Two things sync: the books (below) and the reading record: likes, marks, notes, quiz results, progress.
+// Book ids are random per import, so the record is keyed by a book's title, post count and signature
+// (books imported before signatures have none), and every entry carries the time it last changed:
 // on merge the newer one wins, and a removal is kept as an empty entry so it can win too.
 const SYNC = {
   meta: { stamps: {}, prev: {} },   // path → when it last changed here; path → the value at the last look
   remote: null,                     // the merged record as last pulled or pushed: entries for books not on this device stay in it
   backend: null,                    // { pull() → record | null, push(record) }
-  bookKey: b => b.sample ? null : b.title + '|' + b.posts.length,
+  bookKey: b => b.sample ? null : b.title + '|' + b.posts.length + (b.sig ? '~' + b.sig : ''),
+  seen(p, v, t) {   // an entry written with the time it really changed, not as a change made now
+    if (!p.includes('/null')) { SYNC.meta.prev[p] = typeof v === 'object' ? { ...v } : v; SYNC.meta.stamps[p] = t || 1; }
+  },
   local() {   // book id → book key, and back
     const to = new Map(), from = new Map();
     for (const b of S.books) { const k = SYNC.bookKey(b); if (k) { to.set(b.id, k); from.set(k, b.id); } }
@@ -1654,19 +1864,22 @@ const SYNC = {
   },
   flat(ids) {   // S.st as path → value, with book keys in place of ids
     const out = {}, conv = (k, sep) => { const at = k.indexOf(sep); const bk = at > 0 && ids.to.get(k.slice(0, at)); return bk ? bk + sep + k.slice(at + 1) : null; };
-    for (const name of ['likes', 'marks', 'notes', 'quiz']) for (const k in S.st[name]) { const c = conv(k, ':'); if (c) out[name + '/' + c] = S.st[name][k]; }
+    for (const name of ['likes', 'marks', 'notes', 'quiz']) for (const k in S.st[name]) { const c = conv(k, ':'); const v = S.st[name][k]; if (c) out[name + '/' + c] = typeof v === 'object' ? { ...v } : v; }   // a copy: answers are changed in place
     for (const k in S.st.progress) { const c = conv(k, '#'); if (c) out['progress/' + c] = S.st.progress[k]; }
+    for (const k in S.st.lost) out['lost/' + k] = S.st.lost[k];
+    if (S.st.backupAt) out.backupAt = S.st.backupAt;
     if (S.st.lastUnit) { const c = conv(S.st.lastUnit, '#'); if (c) out.lastUnit = c; }
     return out;
   },
-  bookOf: path => { const r = path === 'lastUnit' ? null : path.slice(path.indexOf('/') + 1); return r && r.slice(0, Math.max(r.lastIndexOf(':'), r.lastIndexOf('#'))); },
+  loose: path => !path.includes('/') || path.startsWith('lost/'),   // entries that belong to no book on the shelf
+  bookOf: path => { if (SYNC.loose(path)) return null; const r = path.slice(path.indexOf('/') + 1); return r.slice(0, Math.max(r.lastIndexOf(':'), r.lastIndexOf('#'))); },
   note() {   // after every save: stamp what changed since the last look
     const ids = SYNC.local(), now = Date.now(), cur = SYNC.flat(ids), prev = SYNC.meta.prev, st = SYNC.meta.stamps;
     let any = false;
     for (const p in cur) if (JSON.stringify(cur[p]) !== JSON.stringify(prev[p])) { st[p] = now; any = true; }
     for (const p in prev) if (!(p in cur)) {
       const bk = SYNC.bookOf(p);
-      if (p === 'lastUnit' || ids.from.has(bk)) { st[p] = now; any = true; }   // removed here: a removal to pass on
+      if (SYNC.loose(p) || ids.from.has(bk)) { st[p] = now; any = true; }   // removed here: a removal to pass on
       // else the book itself was taken off this device: its record stays wherever else it is
     }
     SYNC.meta.prev = cur;
@@ -1679,18 +1892,21 @@ const SYNC = {
     for (const p in st) if (!e[p] || st[p] > e[p][0]) { e[p] = [st[p], p in cur ? cur[p] : null]; ahead = true; }
     const merged = { v: 1, e };
     // write the winners back into S.st, for the books this device has
-    const next = { likes: {}, marks: {}, notes: {}, quiz: {}, progress: {} }; let last = null;
+    const next = { likes: {}, marks: {}, notes: {}, quiz: {}, progress: {} }, lost = {}; let last = null;
     for (const p in e) {
       const [t, v] = e[p]; if (v == null) continue;
       if (p === 'lastUnit') { const at = v.lastIndexOf('#'), id = ids.from.get(v.slice(0, at)); if (id) last = id + v.slice(at); continue; }
+      if (p === 'backupAt') { S.st.backupAt = Math.max(S.st.backupAt || 0, v); continue; }
+      if (p.startsWith('lost/')) { lost[p.slice(5)] = v; continue; }
       const name = p.slice(0, p.indexOf('/')), rest = p.slice(name.length + 1), bk = SYNC.bookOf(p), id = ids.from.get(bk);
-      if (id && next[name]) next[name][id + rest.slice(bk.length)] = v;
+      if (id && next[name]) next[name][id + rest.slice(bk.length)] = typeof v === 'object' ? { ...v } : v;
     }
     const before = JSON.stringify(SYNC.flat(ids));
     for (const name in next) {   // keep what belongs to books the record has never heard of (samples)
       for (const k in S.st[name]) { const at = Math.max(k.indexOf(':'), k.indexOf('#')), id = k.slice(0, at); if (!ids.to.has(id)) next[name][k] = S.st[name][k]; }
       S.st[name] = next[name];
     }
+    S.st.lost = lost;
     if (last || (e.lastUnit && e.lastUnit[1] == null)) S.st.lastUnit = last;
     for (const p in e) st[p] = Math.max(st[p] || 0, e[p][0]);
     SYNC.meta.prev = SYNC.flat(ids);
@@ -1721,10 +1937,13 @@ Object.assign(SYNC, {
       const a = app.initializeApp(FIREBASE);
       SYNC.fb = { auth, fs, A: auth.getAuth(a), D: fs.getFirestore(a) };
     } catch (e) { SYNC.state = 'error'; SYNC.err = '連不上同步服務（離線？）'; SYNC.paint(); return; }
+    SYNC.listen();
+  },
+  listen() {
     SYNC.fb.auth.onAuthStateChanged(SYNC.fb.A, u => {
       SYNC.user = u; if (SYNC.unsub) { SYNC.unsub(); SYNC.unsub = null; }
       if (SYNC.unsubB) { SYNC.unsubB(); SYNC.unsubB = null; }
-      SYNC.rs = {}; SYNC.sent = {}; SYNC.cloud = null; SYNC.bookMsg = '';
+      SYNC.rs = {}; SYNC.sent = {}; SYNC.cloud = null; SYNC.recIn = false; SYNC.bookMsg = '';
       if (!u) { SYNC.state = 'out'; SYNC.paint(); return; }
       SYNC.state = 'syncing'; SYNC.paint();
       const { fs } = SYNC.fb, col = fs.collection(SYNC.fb.D, 'users', u.uid, 'rec');
@@ -1734,6 +1953,7 @@ Object.assign(SYNC, {
           const j = ch.doc.data().e || '{}'; SYNC.sent[ch.doc.id] = j;
           try { SYNC.rs[ch.doc.id] = JSON.parse(j); } catch (e) {}
         }
+        SYNC.recIn = true;
         if (!snap.metadata.hasPendingWrites) SYNC.round();   // our own write coming back: nothing new
       }, e => { SYNC.state = 'error'; SYNC.err = e.code === 'permission-denied' ? '這個帳號沒有同步權限' : '同步中斷，稍後會再試'; SYNC.paint(); });
       SYNC.unsubB = fs.onSnapshot(fs.collection(SYNC.fb.D, 'users', u.uid, 'books'), snap => {
@@ -1774,14 +1994,13 @@ Object.assign(SYNC, {
   async sign(kind, email, pw) {
     const { auth, A } = SYNC.fb;
     try {
-      if (kind === 'up') await auth.createUserWithEmailAndPassword(A, email, pw);
+      if (kind === 'reset') { await auth.sendPasswordResetEmail(A, email); toast('重設密碼的信已寄出，請到信箱收信'); }
       else await auth.signInWithEmailAndPassword(A, email, pw);
-      SYNC.err = '';
+      SYNC.err = ''; SYNC.paint();
     } catch (e) {
       SYNC.err = ({ 'auth/invalid-credential': 'Email 或密碼不對', 'auth/wrong-password': 'Email 或密碼不對', 'auth/user-not-found': '找不到這個帳號',
-        'auth/invalid-email': 'Email 格式不對', 'auth/email-already-in-use': '這個 Email 已經有帳號，請按「登入」', 'auth/weak-password': '密碼至少要 6 個字',
-        'auth/network-request-failed': '連不上網路', 'auth/too-many-requests': '試太多次了，請稍後再試', 'auth/operation-not-allowed': 'Firebase 還沒開啟「電子郵件/密碼」登入',
-        'auth/admin-restricted-operation': '這個同步服務不開放新帳號' })[e.code] || '登入失敗（' + e.code + '）';
+        'auth/invalid-email': 'Email 格式不對',
+        'auth/network-request-failed': '連不上網路', 'auth/too-many-requests': '試太多次了，請稍後再試', 'auth/operation-not-allowed': 'Firebase 還沒開啟「電子郵件/密碼」登入' })[e.code] || '登入失敗（' + e.code + '）';
       SYNC.paint();
     }
   },
@@ -1791,10 +2010,10 @@ Object.assign(SYNC, {
     const when = SYNC.at ? new Date(SYNC.at).toLocaleTimeString('zh-Hant', { hour: '2-digit', minute: '2-digit' }) : '';
     let body;
     if (SYNC.state === 'loading') body = '<p class="hint">連線中…</p>';
-    else if (!SYNC.user) body = `<p class="hint">登入後，喜歡、收藏、筆記、複習與閱讀進度會在手機和電腦之間自動同步。書本身不會上傳：每台裝置各自從 iCloud 匯入一次。</p>
+    else if (!SYNC.user) body = `<p class="hint">登入後，書和喜歡、收藏、筆記、複習、閱讀進度會在手機和電腦之間自動同步。書會上傳到這個 App 的雲端空間，只有你的帳號讀得到。</p>
       <input class="field" id="syemail" type="email" autocomplete="username" placeholder="Email">
-      <input class="field" id="sypw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）">
-      <div class="row-end" style="margin-top:12px"><button class="pill" type="button" data-act="syncup">建立帳號</button><button class="pill solid" type="button" data-act="syncin">登入</button></div>`;
+      <input class="field" id="sypw" type="password" autocomplete="current-password" placeholder="密碼">
+      <div class="row-end" style="margin-top:12px"><button class="pill" type="button" data-act="syncreset">忘記密碼</button><button class="pill solid" type="button" data-act="syncin">登入</button></div>`;
     else body = `<p class="hint">${esc(SYNC.user.email || '')} · ${SYNC.state === 'syncing' ? '同步中…' : SYNC.state === 'ok' ? `已同步${when ? '（' + when + '）' : ''}` : ''}${SYNC.bookMsg ? ' · ' + esc(SYNC.bookMsg) : ''}</p>
       <div class="row-end"><button class="pill" type="button" data-act="syncout">登出</button></div>`;
     return `<section class="syncbox" data-mode="${SYNC.state === 'loading' ? 'loading' : SYNC.user ? 'in' : 'out'}"><div class="sec-h"><h2>同步<small>${SYNC.user ? '已登入' : '未登入'}</small></h2></div><div class="sybody">${body}<p class="hint err"${SYNC.err ? '' : ' hidden'}>${esc(SYNC.err)}</p></div></section>`;
@@ -1837,7 +2056,7 @@ Object.assign(SYNC, {
   bookId: title => 'b' + hash(title).toString(36),
   ver: b => hash(SYNC.bookKey(b)).toString(36),
   shelf() {   // do the next thing the shelf needs, one at a time
-    if (!SYNC.user || !SYNC.cloud) return;
+    if (!SYNC.user || !SYNC.cloud || !SYNC.recIn) return;   // the record first: a book's new version takes it along
     if (SYNC.busy) { SYNC.again = true; return; }
     const task = SYNC.nextTask();
     if (!task) { if (SYNC.bookMsg) { SYNC.bookMsg = ''; SYNC.paint(); } return; }
@@ -1864,7 +2083,20 @@ Object.assign(SYNC, {
     return null;
   },
   pieceRef: (id, ver, i) => SYNC.fb.fs.doc(SYNC.fb.D, 'users', SYNC.user.uid, 'books', id, 'c', ver + '-' + String(i).padStart(3, '0')),
+  // the cloud has another version of this book, with a record this device never had on its own copy: move that
+  // record to the version here before the old one is dropped (its text is needed to find the posts again)
+  async adopt(id, m, b) {
+    const mine = Object.entries(SYNC.remote ? SYNC.remote.e : {}).filter(([p, x]) => x[1] != null && SYNC.bookOf(p) === m.key);
+    if (!m.n || (SYNC.meta.done || {})[m.key] || !mine.length) return;
+    const old = await SYNC.fetchBook(id, m); if (!old || SYNC.bookKey(old) !== m.key) return;
+    old.id = newId();
+    for (const [p, [t, v]] of mine) { S.st[p.slice(0, p.indexOf('/'))][old.id + p.slice(p.indexOf('/') + 1 + m.key.length)] = v; SYNC.meta.stamps[p] = t; }
+    const rec = packRecord(old); dropRecord(old);
+    if (rec) applyRecord(rec, b);
+    (SYNC.meta.done ||= {})[m.key] = 1; saveState();
+  },
   async upload(id, b, m) {
+    if (m && !m.gone && m.key !== SYNC.bookKey(b)) await SYNC.adopt(id, m, b);
     const { fs, D } = SYNC.fb, ver = SYNC.ver(b);
     SYNC.bookMsg = `上傳《${b.title}》…`; SYNC.paint();
     const bytes = await packBook(b), n = Math.ceil(bytes.length / PIECE_B);
@@ -1875,22 +2107,23 @@ Object.assign(SYNC, {
     await fs.setDoc(fs.doc(D, 'users', SYNC.user.uid, 'books', id), { title: b.title, key: SYNC.bookKey(b), ver, n, size: bytes.length, added: b.added || Date.now(), at: Date.now() });
     if (m && m.ver && m.ver !== ver) await SYNC.dropPieces(id, m);
   },
-  async download(id, m, old) {
-    const { fs, D } = SYNC.fb, uid = SYNC.user.uid, parts = [];
+  async fetchBook(id, m) {
+    const parts = [];
     SYNC.bookMsg = `下載《${m.title}》…`; SYNC.paint();
     for (let i = 0; i < m.n; i++) {
-      const d = await fs.getDoc(SYNC.pieceRef(id, m.ver, i));
+      const d = await SYNC.fb.fs.getDoc(SYNC.pieceRef(id, m.ver, i));
       if (!d.exists()) throw new Error('missing piece');
       parts.push(d.data().d.toUint8Array());
       if (m.n > 2) { SYNC.bookMsg = `下載《${m.title}》${Math.round((i + 1) / m.n * 100)}%`; SYNC.paint(); }
     }
-    const cur = SYNC.cloud && SYNC.cloud.get(id); if (!cur || cur.ver !== m.ver || cur.gone) return;   // changed meanwhile: the next look will see it
+    const cur = SYNC.cloud && SYNC.cloud.get(id); if (!cur || cur.ver !== m.ver || cur.gone) return null;   // changed meanwhile: the next look will see it
     const all = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0; for (const x of parts) { all.set(x, o); o += x.length; }
-    const book = await unpackBook(all);
-    if (S.books.some(x => x.id === book.id)) book.id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    if (old) await removeBook(old);
-    try { await DB.put(book); } catch (e) { console.warn(e); }
-    S.books.push(book); rebuild();
+    return unpackBook(all);
+  },
+  async download(id, m, old) {
+    const book = await SYNC.fetchBook(id, m); if (!book) return;
+    if (S.books.some(x => x.id === book.id)) book.id = newId();
+    if (old) await replaceBook(old, book); else await addBook(book);   // no room: throws, and what is here stays
     if (S.tab === 'shelf') render(false);
     toast(`已從雲端${old ? '更新' : '加入'}《${book.title}》`);
   },
