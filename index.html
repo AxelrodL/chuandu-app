@@ -371,10 +371,11 @@ function saveState() { clearTimeout(saveT); saveT = setTimeout(() => { DB.set('s
 /* ================= text → posts ================= */
 const TARGET = 150, SOFT = 290, LONG = 330, PIECE = 230;
 function splitLong(t) {
-  const sents = t.split(/(?<=[。！？!?；;…][」』”’"）)]?)|(?<=[.!?]["”’)]?\s)/).filter(Boolean);
+  // what closes a sentence stays with it: a bracket, the end of a bold phrase, the marks of its notes
+  const sents = t.split(/(?<=[。！？!?；;…][」』”’"）)\uE001]*(?:〔註\d+〕\uE001?)*)(?![」』”’）)\uE001]|〔註\d)|(?<=[.!?]["”’)]?\s)/).filter(Boolean);
   const out = []; let cur = '';
   for (let s of sents) {
-    while (s.length > PIECE * 1.8) { if (cur) { out.push(cur); cur = ''; } out.push(s.slice(0, PIECE)); s = s.slice(PIECE); }
+    while (s.length > PIECE * 1.8) { if (cur) { out.push(cur); cur = ''; } const c = s.lastIndexOf('，', PIECE - 1) + 1, n = c > PIECE / 3 ? c : PIECE; out.push(s.slice(0, n)); s = s.slice(n); }
     if (cur && cur.length + s.length > PIECE) { out.push(cur); cur = ''; }
     cur += s;
   }
