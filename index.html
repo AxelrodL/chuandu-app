@@ -88,7 +88,15 @@ input,textarea{font:inherit;color:inherit}
 .text .fn{margin:8px 0 2px;font-size:13px;line-height:1.6;color:var(--mute)}
 .text sup{font-size:.72em;line-height:0;color:var(--mute);margin:0 1px;font-weight:500}
 .text .fn sup{margin-right:5px;font-size:.85em;vertical-align:baseline;color:var(--fg2)}
-.pill.essay{display:inline-block;margin-top:10px;padding:6px 14px;font-size:13.5px}
+.pill.essay{display:inline-block;margin:10px 8px 0 0;padding:6px 14px;font-size:13.5px}
+.rate{margin-top:12px;font-size:13px;color:var(--mute)}
+.rate .pill{margin:6px 8px 0 0;padding:6px 14px;font-size:13.5px}
+.rate .pill[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+details.old{margin-top:8px}
+details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
+.day{padding:0 20px 14px}
+.day .bar{margin-top:0}
+.day p{margin:8px 0 0;font-size:13px;color:var(--mute)}
 .text mark{background:var(--hl);color:#111;border-radius:3px;padding:0 1px}
 .acts{display:flex;align-items:center;gap:2px;margin:6px 0 0 -8px}
 .act{width:36px;height:36px;border-radius:50%;color:var(--fg2)}
@@ -355,6 +363,7 @@ const S = {
   tab: 'foryou', q: '', seen: new Set(), loadMore: null, endHTML: '', savedFilter: 'all',
   seq: null, // {u, lo, hi}
   terms: new Map(), qseen: new Set(), fyN: 0,
+  eToday: null, eSkip: new Set(), eShown: false, extra: false,   // today's essay, those passed over; 再多練幾題
 };
 let saveT = 0;
 function saveState() { clearTimeout(saveT); saveT = setTimeout(() => { DB.set('state', S.st); SYNC.kick(); }, 400); }
@@ -809,7 +818,7 @@ function rebuild() {
   S.units = []; S.unitByKey = new Map(); S.terms = new Map(); S.topics = null;
   for (const b of S.books) {
     b._tp = null;
-    b._qs = []; b.posts.forEach((p, i) => { if (p.q) b._qs.push(i); });
+    b._qs = []; b._es = []; b.posts.forEach((p, i) => { if (p.q) b._qs.push(i); else if (p.e) b._es.push(i); });
     b._units = b.units.map((u, idx) => {
       const m = u.t.match(/^\s*([0-9０-９]{1,4})/);
       const o = { key: b.id + '#' + idx, book: b, idx, t: u.t, s: u.s, e: u.e,
@@ -845,6 +854,22 @@ const REC = ['likes', 'marks', 'notes', 'quiz'];
 const plain = s => s.replace(/[^\p{L}\p{N}]+/gu, '');
 const recText = p => fullText(p) + (p.im ? '\n' + p.im.map(m => m.c || '').join('\n') : '');
 const tsOf = v => typeof v === 'number' ? v : (v && v.ts) || 0;
+const num = v => Number.isFinite(+v) ? +v : 0;
+const text = v => typeof v === 'string' ? v : '';
+const CLEAN = {
+  likes: num, marks: num, progress: num,
+  notes: v => ({ text: text(v.text), ts: num(v.ts) }),
+  quiz: v => {
+    const r = { n: num(v.n), ok: num(v.ok), last: v.last !== false, ts: num(v.ts) };
+    if (v.step != null) r.step = Math.max(0, Math.min(4, Math.trunc(num(v.step))));
+    if (v.due != null) r.due = Math.trunc(num(v.due));
+    if (v.shaky) r.shaky = true;
+    if (v.was && typeof v.was === 'object') { r.was = CLEAN.quiz({ ...v.was, was: null }); }
+    return r;
+  },
+  lost: v => { const r = { b: text(v.b), t: text(v.t), ts: num(v.ts) }; if (v.note) r.note = text(v.note); if (v.mark) r.mark = 1; if (v.like) r.like = 1; return r; },
+};
+const clean = (name, v) => v == null || (typeof v !== 'object' && !['likes', 'marks', 'progress'].includes(name)) ? null : CLEAN[name](v);
 function bookSig(b) {   // what a book says, in a few characters: two versions with as many posts still differ
   let x = 7, y = 11;
   const eat = v => { const t = JSON.stringify(v); for (let k = 0; k < t.length; k++) { const c = t.charCodeAt(k); x = Math.imul(x, 31) + c | 0; y = Math.imul(y, 131) + c | 0; } };
@@ -852,7 +877,8 @@ function bookSig(b) {   // what a book says, in a few characters: two versions w
   eat([b.toc, b.units.map(u => [u.t, u.s, u.e])]);
   return (x >>> 0).toString(36) + (y >>> 0).toString(36);
 }
-// items: [{ i, t: text, q: is it a question }] out of a version with n posts → for each, { j, ok }: the post
+const kindOf = p => p.q ? 'q' : p.e ? 'e' : '';
+// items: [{ i, t: text, q / e: a question, an essay question }] out of a version with n posts → for each, { j, ok }: the post
 // in the new version, and whether it really is that text (if not, j is only about where it would be)
 function matchPosts(items, n, posts) {
   const G = 6, runs = new Map(), same = new Map(), N = posts.length;
@@ -874,7 +900,7 @@ function matchPosts(items, n, posts) {
       if (best < Math.max(1, total * 0.2)) return [];
       c = [...votes].filter(([, v]) => v >= best * 0.6).map(([j]) => j);
     }
-    const kind = c.filter(j => !!posts[j].q === !!it.q); return kind.length ? kind : c;
+    const kind = c.filter(j => kindOf(posts[j]) === kindOf(it)); return kind.length ? kind : c;
   });
   const anchors = []; items.forEach((it, k) => { if (found[k].length === 1) anchors.push([it.i, found[k][0]]); });
   anchors.sort((a, b) => a[0] - b[0]);
@@ -893,7 +919,7 @@ function matchPosts(items, n, posts) {
 // a book's part of the record with the text each entry belongs to, or null when there is none
 function packRecord(b) {
   const at = new Map(), bk = SYNC.bookKey(b), stamp = p => SYNC.meta.stamps[p];
-  const item = i => { let o = at.get(i); if (!o) { const p = b.posts[i]; at.set(i, o = { i, t: recText(p).slice(0, 800) }); if (p.q) o.q = 1; } return o; };
+  const item = i => { let o = at.get(i); if (!o) { const p = b.posts[i]; at.set(i, o = { i, t: recText(p).slice(0, 800) }); if (kindOf(p)) o[kindOf(p)] = 1; } return o; };
   for (const name of REC) for (const k in S.st[name]) {
     if (!k.startsWith(b.id + ':')) continue;
     const i = +k.slice(b.id.length + 1); if (!b.posts[i]) continue;
@@ -921,7 +947,7 @@ function applyRecord(rec, b) {
       return;
     }
     for (const name of REC) {
-      if (!o[name] || (name === 'quiz' && !!o.q !== !!b.posts[j].q)) continue;
+      if (!o[name] || (name === 'quiz' && kindOf(o) !== kindOf(b.posts[j]))) continue;
       let [v, t] = o[name]; const key = b.id + ':' + j, path = name + '/' + bk + ':' + j, cur = S.st[name][key], mine = put.get(path);
       if (cur && mine && name === 'notes') { v = { text: cur.text + '\n\n' + v.text, ts: Math.max(cur.ts, v.ts) }; t = Math.max(t, mine); }   // two noted posts are one post now
       else if (cur && tsOf(cur) >= tsOf(v)) continue;
@@ -1095,8 +1121,16 @@ function richHTML(p, q) {
 const nameHTML = (b, u) => b.collection
   ? `<b class="bk">${esc(b.title)}</b><span class="chev">›</span><b>${esc(u.t)}</b>`
   : `<b>${esc(b.title)}</b>`;
-// an essay question has no answer in the book: the note on it is your own answer
-const essayHTML = note => note ? `<div class="mynote"><b>我的擬答</b>\n${esc(note.text)}</div>` : '<button class="pill essay" data-act="note">寫下擬答</button>';
+// an essay question has no answer in the book: the note on it is your own answer, which you rate yourself
+// (that sets when it comes back) or take to Claude to be marked. When it is due again, the old answer stays folded.
+function essayHTML(note, rec, ask) {
+  if (!note) return '<button class="pill essay" data-act="note">寫下擬答</button>';
+  const due = rec && ask && dueOf(rec) <= dayNo(), mine = `<div class="mynote"><b>我的擬答</b>\n${esc(note.text)}</div>`;
+  const g = rec && !due ? (rec.last === false ? 0 : rec.step === 1 && rec.shaky ? 1 : 2) : -1;
+  return (due ? `<details class="old"><summary>看上次的擬答</summary>${mine}</details>` : mine) +
+    `<button class="pill essay" data-act="note">${due ? '重寫擬答' : '修改擬答'}</button><button class="pill essay" data-act="askclaude">複製給 Claude 批改</button>
+    <div class="rate">這題你覺得${rec && !due ? `（${nextText(rec)}）` : ''}<br>${['不會', '不熟', '會'].map((t, n) => `<button class="pill" data-act="rate" data-g="${n}" aria-pressed="${n === g}">${t}</button>`).join('')}</div>`;
+}
 function postHTML(b, i, o = {}) {
   const p = b.posts[i]; if (!p) return '';
   if (p.q) return qPostHTML(b, i, o);
@@ -1104,11 +1138,11 @@ function postHTML(b, i, o = {}) {
   const liked = !!S.st.likes[k], marked = !!S.st.marks[k], note = S.st.notes[k];
   const name = nameHTML(b, u);
   const idx = o.seq && !o.reply ? `<span class="idx">#${i - u.s + 1}</span>` : '';
-  return `<article class="post${o.seq ? ' seq' : ''}${o.reply ? ' qz reply' : ''}" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}"${o.reply ? ` data-q="${esc(o.q)}"` : ''}>
+  return `<article class="post${o.seq ? ' seq' : ''}${o.reply ? ' qz reply' : ''}"${o.ask ? ' data-ask="1"' : ''} data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}"${o.reply ? ` data-q="${esc(o.q)}"` : ''}>
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div>${o.seq ? '' : '<div class="mini"></div>'}</div>
   <div class="body">
     <div class="meta">${name}${p.e ? '<span class="tag">考題</span>' : ''}${ch ? `<span class="ch">${esc(ch)}</span>` : '<span class="ch"></span>'}${idx}<button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
-    ${p.e ? `<div class="qlead">${['申論題' + (p.e.n ? ' ' + p.e.n : ''), p.e.src].filter(Boolean).map(esc).join(' · ')}</div>` : ''}${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${richHTML(p, o.q)}</div>` : ''}${mediaHTML(p)}${p.e ? essayHTML(note) : ''}${topicHTML(b, i)}
+    ${p.e ? `<div class="qlead">${[o.why, '申論題' + (p.e.n ? ' ' + p.e.n : ''), p.e.src].filter(Boolean).map(esc).join(' · ')}</div>` : ''}${p.h || p.x ? `<div class="text">${p.h ? `<strong class="hd">${hl(p.h, o.q)}</strong>` : ''}${richHTML(p, o.q)}</div>` : ''}${mediaHTML(p)}${p.e ? essayHTML(note, S.st.quiz[k], o.ask) : ''}${topicHTML(b, i)}
     ${note && o.showNote && !p.e ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
       <button class="act ic like${liked ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
@@ -1173,12 +1207,12 @@ function pickOne() {
 }
 function renderForYou() {
   if (!S.units.length) { feed.innerHTML = emptyHTML(); setLoader(null); return; }
-  feed.innerHTML = ''; S.fyN = 0;
+  feed.innerHTML = ''; S.fyN = 0; S.eShown = false;
   setLoader(() => {
     let h = '';
     for (let n = 0; n < 8; n++) {
       const r = pickOne(); if (r) h += postHTML(r.b, r.i);
-      if (++S.fyN % 6 === 0) { const z = quizPick(); if (z) h += zHTML(z); }   // a review question every 6 posts
+      if (++S.fyN % 6 === 0) { const z = feedQuestion(); if (z) h += zHTML(z); }   // a review question every 6 posts
     }
     feed.insertAdjacentHTML('beforeend', h); return true;
   });
@@ -1328,6 +1362,97 @@ function renderTopic() {
   setLoader(() => { let h = ''; const to = Math.min(list.length, n + 15); for (; n < to; n++) h += postHTML(list[n][0], list[n][1], { q: t.name }); feed.insertAdjacentHTML('beforeend', h); return n < list.length; });
 }
 
+/* ---- 複習：每天的份量與間隔 ---- */
+// A question answered wrong comes back tomorrow; each right answer after that pushes it further away.
+const DAILY = { q: 20, e: 1 }, STEPS = [1, 3, 7, 16, 35];   // choice questions and essays a day; days until the next time
+const dayNo = (t = Date.now()) => Math.floor((t - new Date(t).getTimezoneOffset() * 6e4 - 4 * 36e5) / 864e5);   // a day ends at 4 in the morning
+const stepOf = r => r.step ?? (r.last === false ? 0 : 1);             // records from before the schedule have none
+const dueOf = r => r.due ?? dayNo(r.ts || 0) + STEPS[stepOf(r)];
+function grade(r, g, now = Date.now(), own = false) {   // g: 0 wrong (不會), 1 shaky (不熟), 2 right (會); own: rated by yourself, 會 starts at 7 days
+  const d = dayNo(now), again = r.n > 0, early = again && d < dueOf(r), step = Math.max(again ? stepOf(r) : 0, own && g === 2 ? 1 : 0);
+  if (g === 2 && early) { r.step = step; r.due = dueOf(r); }          // right before it was due: the date stands
+  else { r.step = g === 2 ? Math.min(step + 1, STEPS.length - 1) : g; r.due = d + STEPS[r.step]; }
+  r.n++; if (g === 2) r.ok++; r.last = g > 0; r.ts = now;
+  return r;
+}
+function rateEssay(k, g, now = Date.now()) {   // a second thought on the same day replaces the first
+  let r = S.st.quiz[k]; if (r && r.was && dayNo(r.ts) === dayNo(now)) r = r.was;
+  const was = { n: 0, ok: 0, ...r }; delete was.was; delete was.shaky;
+  r = grade({ ...was }, g, now, true); if (g === 1) r.shaky = true; r.was = was;
+  return S.st.quiz[k] = r;
+}
+const recFor = k => S.st.quiz[k] || (S.st.quiz[k] = { n: 0, ok: 0 });
+const nextText = r => { const d = dueOf(r) - dayNo(); return d <= 0 ? '今天到期' : d === 1 ? '明天再出' : `${d} 天後再出`; };
+function dayState() {   // what today asks for and what is done of it
+  const d = dayNo(), own = ownBooks().length > 0, o = { q: 0, e: 0, due: 0, eKey: null };
+  for (const k in S.st.quiz) {
+    const r = S.st.quiz[k], at = parseKey(k), p = at && at.b.posts[at.i]; if (!p || (own && at.b.sample)) continue;
+    if (dayNo(r.ts) === d) { if (p.e) { o.e++; o.eKey = k; } else o.q++; } else if (!p.e && dueOf(r) <= d) o.due++;
+  }
+  return o;
+}
+const dayText = o => `今天 ${o.q}/${DAILY.q} 題`;
+function paintDay(k) {   // after an answer
+  const o = dayState(); document.querySelectorAll('.dayn').forEach(el => { el.textContent = dayText(o); });
+  const el = $('#day'); if (el) el.outerHTML = dayHTML(o);
+  const p = parseKey(k), e = p && p.b.posts[p.i].e;
+  if (e ? o.e === DAILY.e : o.q === DAILY.q && dayNo(S.st.dayDone || 0) !== dayNo()) { if (!e) { S.st.dayDone = Date.now(); saveState(); } toast(e ? '今天的申論題完成了' : `今天的 ${DAILY.q} 題完成了`); }
+}
+function dayHTML(o = dayState()) {
+  const es = S.books.some(b => b._es.length && (!b.sample || !ownBooks().length)), pct = Math.min(100, Math.round(o.q / DAILY.q * 100));
+  return `<div class="day" id="day"><div class="bar"><i style="width:${pct}%"></i></div><p>${dayText(o)}${es ? ` · 申論 ${o.e}/${DAILY.e}` : ''}${o.due ? ` · 到期 ${fmt(o.due)} 題` : ''}${o.q >= DAILY.q && (!es || o.e >= DAILY.e) ? ' · 今天完成了' : ''}</p></div>`;
+}
+const readHere = (b, i) => S.st.progress[unitOf(b, i).key] != null;   // from a volume you have started
+function weighted(list) { let r = Math.random() * list.reduce((a, x) => a + x.w, 0), j = 0; while (j < list.length - 1 && r > list[j].w) { r -= list[j].w; j++; } return list[j]; }
+// today's essay question: one that is due, or a new one, from what you have read first
+function essayPick() {
+  const d = dayNo(), own = ownBooks().length > 0, due = [], fresh = [];
+  for (const b of S.books) if (!own || !b.sample) for (const i of b._es) {
+    const k = keyOf(b, i), r = S.st.quiz[k]; if (S.eSkip.has(k)) continue;
+    if (!r) fresh.push({ b, i, k, w: S.st.notes[k] ? 40 : readHere(b, i) ? 8 : 1 }); else if (dueOf(r) <= d) due.push({ b, i, k, at: dueOf(r) });
+  }
+  const x = due.length ? due.sort((a, z) => a.at - z.at)[0] : fresh.length ? weighted(fresh) : null; if (!x) return null;
+  return { b: x.b, i: x.i, essay: true, why: due.length ? '該複習的申論題' : '今天的申論題' };
+}
+// what goes with an essay answer when Claude is asked to mark it: the book's passages closest to the question
+function relatedPosts(b, i, most = 6, chars = 3200) {
+  const tri = p => { const x = plain(fullText(p)), g = new Set(); for (let k = 0; k + 3 <= x.length; k++) { const t = x.substr(k, 3); if (!/[甲乙丙丁戊己庚伊某0-9A-Za-z]/.test(t)) g.add(t); } return g; };   // not the parties of the case
+  const want = tri(b.posts[i]), df = new Map(), all = [], u = unitOf(b, i);
+  for (const bk of S.books) if (!bk.sample) bk.posts.forEach((p, j) => {
+    if (kindOf(p) || p.x.length < 40) return;
+    const hit = []; for (const g of tri(p)) if (want.has(g)) { hit.push(g); df.set(g, (df.get(g) || 0) + 1); }
+    if (hit.length) all.push({ b: bk, i: j, hit, near: bk === b ? (j >= u.s && j < u.e ? 2 : 1.2) : 1 });   // the book puts its questions in the chapter they are about
+  });
+  const N = all.length || 1, common = Math.min(2.5, Math.log(N) / 3), tp = new Set(topicsOf(b, i));
+  for (const x of all) {   // rare words count, set phrases (債權人、執行法院) hardly do; a shared topic helps
+    const w = x.hit.reduce((a, g) => a + Math.max(0, Math.log(N / df.get(g)) - common), 0), topic = topicsOf(x.b, x.i).some(t => tp.has(t)) ? 1.5 : 1;
+    x.s = w / Math.sqrt(150 + x.b.posts[x.i].x.length) * x.near * topic;
+  }
+  const top = Math.max(0, ...all.map(x => x.s));
+  let n = 0; return all.filter(x => x.s > 0 && x.s >= top * 0.5).sort((x, y) => y.s - x.s).slice(0, most).filter(x => (n += x.b.posts[x.i].x.length) <= chars);
+}
+function markingText(b, i) {
+  const p = b.posts[i], note = S.st.notes[keyOf(b, i)], rel = relatedPosts(b, i);
+  return `你是臺灣律師、司法官考試的閱卷老師，請批改我的申論題擬答。
+
+【題目】${p.e.src ? `（${p.e.src}）` : ''}
+${p.x}
+
+【我的擬答】
+${note ? note.text : '（還沒寫）'}
+
+【書中相關段落】（自動挑選，不一定都相關）
+${rel.length ? rel.map((x, n) => `${n + 1}.《${x.b.title}》${[unitOf(x.b, x.i).t, chapterOf(x.b, unitOf(x.b, x.i), x.i)].filter(Boolean).join(' › ')}\n${fullText(x.b.posts[x.i])}`).join('\n\n') : '（書中沒有找到相近的段落）'}
+
+請依序回答：
+1. 給分（滿分 25 分）和一句話總評。
+2. 我漏掉或寫錯的爭點。
+3. 法條、實務見解引用有沒有錯誤或已經變更。
+4. 論述結構怎麼改。
+5. 一份精簡的作答架構。
+內容如果不是出自上面的書中段落，請註明是你補充的；不確定的條號或判決字號請直接說不確定。`;
+}
+
 /* ---- 複習：填空題（Threads 投票樣式） ---- */
 // Terms = Han-character n-grams (2–6) that recur across a unit and behave like words: they are
 // preceded and followed by many different characters (accessor variety), so fragments such as
@@ -1420,49 +1545,57 @@ function quizPick(range, allowRandom = false) {
     for (let t = 0; t < 8; t++) { const i = range.lo + rand(range.hi - range.lo), q = makeQuiz(range.b, i); if (q) return { b: range.b, i, q, why: '剛讀過的段落' }; }
     return null;
   }
-  const own = ownBooks().length > 0, src = [];
-  const bq = bookQuestion(own); if (bq) return bq;
-  const add = (k, w, why) => { const r = parseKey(k); if (r && r.i < r.b.posts.length && (!own || !r.b.sample)) src.push({ ...r, k, w, why }); };
-  for (const k in S.st.quiz) if (S.st.quiz[k].last === false) add(k, 6, '上次答錯的段落');
+  const own = ownBooks().length > 0, src = [], d = dayNo();
+  const bq = bookQuestion(own, allowRandom); if (bq) return bq;
+  const add = (k, w, why) => { const r = parseKey(k), q = S.st.quiz[k]; if (r && r.i < r.b.posts.length && (!own || !r.b.sample) && !(q && dueOf(q) > d)) src.push({ ...r, k, w, why }); };
   for (const k in S.st.likes) add(k, 2, '你按過喜歡的段落');
   for (const k in S.st.marks) add(k, 2, '你收藏的段落');
   for (const k in S.st.notes) add(k, 2, '你寫過筆記的段落');
   for (const k of [...S.seen].slice(0, -8)) add(k, 1, '剛滑過的段落');
   for (const u of S.units) { const p = S.st.progress[u.key]; if (p != null && p > u.s) for (let n = 0; n < 4; n++) add(keyOf(u.book, u.s + rand(Math.min(p, u.e - 1) - u.s + 1)), 1, '讀過的段落'); }
   const fresh = src.filter(x => !S.qseen.has(x.k)), list = fresh.length ? fresh : src;
-  const total = list.reduce((a, x) => a + x.w, 0);
   for (let t = 0; t < 10 && list.length; t++) {
-    let r = Math.random() * total, j = 0; while (j < list.length - 1 && r > list[j].w) { r -= list[j].w; j++; }
-    const x = list[j], q = makeQuiz(x.b, x.i);
+    const x = weighted(list), q = makeQuiz(x.b, x.i);
     if (q) { S.qseen.add(x.k); return { b: x.b, i: x.i, q, why: x.why }; }
   }
   if (!allowRandom) return null;
   for (let t = 0; t < 10; t++) { const r = pickOne(); const q = r && makeQuiz(r.b, r.i); if (q) return { ...r, q, why: '書中隨機一段' }; }
   return null;
 }
-// real questions from the book (題庫) beat generated blanks: wrong ones first, then ones not done yet
-function bookQuestion(own) {
-  const list = [], DAY = 864e5, now = Date.now();
-  for (const b of S.books) {
-    if (own && b.sample) continue;
-    for (const i of b._qs || []) {
-      const k = keyOf(b, i), r = S.st.quiz[k];
-      const [w, why] = !r ? [3, '還沒做過的題目'] : r.last === false ? [8, '上次答錯的題目'] : [now - r.ts > DAY * 3 ? 1 : 0.1, '做對過的題目再練一次'];
-      if (!S.qseen.has(k)) list.push({ b, i, k, w, why });
-    }
+// first what is due (wrong answers before the rest), then questions from the book (題庫) not done yet, from
+// the volumes you have started if there are any; a few fill-in blanks stay in the mix
+function bookQuestion(own, more) {
+  const d = dayNo(), due = [], fresh = [], early = [];
+  const add = (b, i, k, r) => { if (dueOf(r) <= d) due.push({ b, i, k, r }); else if (dayNo(r.ts) < d) early.push({ b, i, k, r, w: 1 }); };
+  for (const b of S.books) if (!own || !b.sample) for (const i of b._qs) {
+    const k = keyOf(b, i), r = S.st.quiz[k]; if (S.qseen.has(k)) continue;
+    if (r) add(b, i, k, r); else fresh.push({ b, i, k, w: readHere(b, i) ? 8 : 1 });
   }
-  if (!list.length || Math.random() > 0.85) return null;   // keep a few fill-in blanks in the mix
-  let total = list.reduce((a, x) => a + x.w, 0), r = Math.random() * total, j = 0;
-  while (j < list.length - 1 && r > list[j].w) { r -= list[j].w; j++; }
-  S.qseen.add(list[j].k);
-  return { b: list[j].b, i: list[j].i, book: true, why: list[j].why };
+  for (const k in S.st.quiz) { const at = parseKey(k), p = at && at.b.posts[at.i]; if (p && !kindOf(p) && !S.qseen.has(k) && (!own || !at.b.sample) && dueOf(S.st.quiz[k]) <= d) add(at.b, at.i, k, S.st.quiz[k]); }
+  const blank = x => !x.b.posts[x.i].q;   // the book's own questions come before blanks
+  due.sort((x, y) => blank(x) - blank(y) || (x.r.last !== false) - (y.r.last !== false) || dueOf(x.r) - dueOf(y.r));
+  const out = (x, why) => {
+    S.qseen.add(x.k); if (x.b.posts[x.i].q) return { b: x.b, i: x.i, book: true, why };
+    const q = makeQuiz(x.b, x.i); return q && { b: x.b, i: x.i, q, why };
+  };
+  for (const x of due.slice(0, 20)) { const z = out(x, x.r.last === false ? '上次答錯' : '該複習了'); if (z) return z; }
+  if (fresh.length) return Math.random() > 0.85 ? null : out(weighted(fresh), '新題目');
+  return more && S.extra && early.length ? out(weighted(early), '提前再練一次') : null;
 }
-const zHTML = z => z.book ? qPostHTML(z.b, z.i, { why: z.why }) : quizHTML(z);
+const zHTML = z => z.essay ? postHTML(z.b, z.i, { why: z.why, ask: true }) : z.book ? qPostHTML(z.b, z.i, { why: z.why }) : quizHTML(z);
+// today's essay stays the same until it is rated or changed for another
+const todayEssay = () => S.eToday && S.books.includes(S.eToday.b) && !(S.st.quiz[keyOf(S.eToday.b, S.eToday.i)] && dueOf(S.st.quiz[keyOf(S.eToday.b, S.eToday.i)]) > dayNo()) ? S.eToday : S.eToday = essayPick();
+// a review question for the feed, as long as today's share is not done
+function feedQuestion() {
+  const o = dayState();
+  if (o.e < DAILY.e && !S.eShown && S.fyN >= 12) { S.eShown = true; const z = todayEssay(); if (z) return z; }
+  return o.q < DAILY.q ? quizPick() : null;
+}
 const LET = 'ⒶⒷⒸⒹⒺⒻⒼⒽ';
 function qPostHTML(b, i, o = {}) {
   const q = b.posts[i].q, u = unitOf(b, i), k = keyOf(b, i), ch = chapterOf(b, u, i), rec = S.st.quiz[k], note = S.st.notes[k];
   const idx = o.seq ? `<span class="idx">#${i - u.s + 1}</span>` : '';
-  const lead = [q.n, q.src, o.why].filter(Boolean).map(esc).join(' · ');
+  const lead = [o.why && `<span class="dayn">${dayText(dayState())}</span>`, ...[o.why, q.n, q.src].filter(Boolean).map(esc)].filter(Boolean).join(' · ');
   return `<article class="post quiz bq${o.seq ? ' seq' : ''}" data-b="${esc(b.id)}" data-i="${i}" style="--c:${u.color}">
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}${o.seq ? '' : '<span class="plus">+</span>'}</button><div class="ln"></div></div>
   <div class="body">
@@ -1472,7 +1605,7 @@ function qPostHTML(b, i, o = {}) {
     <div class="poll">${q.opts.map((t, n) => `<button class="opt" data-act="bans" data-o="${n}"><i></i><span><b class="lt">${LET[n]}</b> ${hl(t, o.q)}</span><em></em></button>`).join('')}</div>
     ${q.ans.length > 1 ? '<button class="qsend" data-act="bsend" disabled>送出</button>' : ''}
     ${topicHTML(b, i)}
-    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次` : q.ans.length > 1 ? '多選題：選好所有正確的選項再按送出' : '選一個答案，解析會接在下面'}</div>
+    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次 · ${nextText(rec)}` : q.ans.length > 1 ? '多選題：選好所有正確的選項再按送出' : '選一個答案，解析會接在下面'}</div>
     ${note && o.showNote ? `<div class="mynote">${esc(note.text)}</div>` : ''}
     <div class="acts">
       <button class="act ic like${S.st.likes[k] ? ' on' : ''}" data-act="like" aria-label="喜歡">${I.heart}</button>
@@ -1493,8 +1626,7 @@ function answerBook(btn, b, i, k, send) {
   }
   const picks = send ? [...el.querySelectorAll('.opt')].map((o, n) => o.classList.contains('sel') ? n : -1).filter(n => n >= 0) : [+btn.dataset.o];
   const ok = picks.length === q.ans.length && picks.every(n => q.ans.includes(n));
-  const rec = S.st.quiz[k] || (S.st.quiz[k] = { n: 0, ok: 0 });
-  rec.n++; if (ok) rec.ok++; rec.last = ok; rec.ts = Date.now(); saveState();
+  const rec = grade(recFor(k), ok ? 2 : 0); saveState();
   el.classList.add('done'); if (!ok) el.classList.add('miss');
   el.querySelectorAll('.opt').forEach((o, n) => {
     o.disabled = true;
@@ -1502,7 +1634,8 @@ function answerBook(btn, b, i, k, send) {
     if (q.ans.includes(n)) { o.classList.add('right'); o.querySelector('em').textContent = picks.includes(n) ? '✓ 選對了' : '✓ 正確答案'; }
     else if (picks.includes(n)) { o.classList.add('wrong'); o.querySelector('em').textContent = '✗ 你的選擇'; }
   });
-  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · 這題答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · ${nextText(rec)} · 答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  paintDay(k);
   el.insertAdjacentHTML('afterend', expHTML(b, i, picks));
 }
 function expHTML(b, i, picks) {
@@ -1529,10 +1662,10 @@ function quizHTML({ b, i, q, why }) {
   <div class="rail"><button class="av" data-act="book" title="${esc(u.t)}">${esc(u.badge)}</button><div class="ln"></div></div>
   <div class="body">
     <div class="meta">${nameHTML(b, u)}<span class="tag">複習</span><span class="ch">${esc(ch)}</span><button class="dots ic" data-act="book" aria-label="目錄">${I.dots}</button></div>
-    <div class="qlead">${esc(why)} · 空格裡應該是什麼？</div>
+    <div class="qlead"><span class="dayn">${dayText(dayState())}</span> · ${esc(why)} · 空格裡應該是什麼？</div>
     <div class="text">${body}</div>
     <div class="poll">${q.opts.map((t, n) => `<button class="opt" data-act="ans" data-o="${n}"><i></i><span>${esc(t)}</span><em></em></button>`).join('')}</div>
-    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次` : '選一個答案，原文會接在下面'}</div>
+    <div class="qfoot">${rec ? `答過 ${rec.n} 次 · 答對 ${rec.ok} 次 · ${nextText(rec)}` : '選一個答案，原文會接在下面'}</div>
   </div>
 </article>`;
 }
@@ -1540,12 +1673,12 @@ function answerQuiz(btn, b, i, k) {
   const el = btn.closest('.quiz'); if (!el || el.classList.contains('done')) return;
   const pick = +btn.dataset.o, ans = +el.dataset.ans, ok = pick === ans, opts = el.querySelectorAll('.opt');
   const answer = opts[ans].querySelector('span').textContent;
-  const rec = S.st.quiz[k] || (S.st.quiz[k] = { n: 0, ok: 0 });
-  rec.n++; if (ok) rec.ok++; rec.last = ok; rec.ts = Date.now(); saveState();
+  const rec = grade(recFor(k), ok ? 2 : 0); saveState();
   el.classList.add('done'); if (!ok) el.classList.add('miss');
   opts.forEach((o, n) => { o.disabled = true; if (n === ans) { o.classList.add('right'); o.querySelector('em').textContent = ok ? '✓ 答對了' : '✓ 正確答案'; } else if (n === pick) { o.classList.add('wrong'); o.querySelector('em').textContent = '✗ 你的選擇'; } });
   el.querySelectorAll('.blank').forEach(s => s.classList.add('filled'));
-  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · 這段答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  el.querySelector('.qfoot').textContent = `${ok ? '答對了' : '答錯了，已收進「收藏 › 答錯」'} · ${nextText(rec)} · 答過 ${rec.n} 次，答對 ${rec.ok} 次`;
+  paintDay(k);
   el.insertAdjacentHTML('afterend', postHTML(b, i, { seq: true, reply: true, q: answer }));
 }
 function renderReview() {
@@ -1555,13 +1688,18 @@ function renderReview() {
   const own = ownBooks().length > 0; let qt = 0, qd = 0;
   for (const b of S.books) if (!own || !b.sample) for (const i of b._qs || []) { qt++; if (S.st.quiz[keyOf(b, i)]) qd++; }
   const bank = qt ? ` · 題庫已做 ${fmt(qd)} / ${fmt(qt)} 題` : '';
-  feed.innerHTML = `<div class="sec-h"><h2>複習<small>${qt ? '書中的選擇題優先，答錯的會一再出現' : '從你讀過、喜歡、收藏與答錯的段落出填空題'}${bank}${n ? ` · 共答 ${fmt(n)} 次 · 答對 ${Math.round(ok / n * 100)}%` : ''}</small></h2>${wrong ? `<button class="pill" data-act="wrongs">答錯 ${fmt(wrong)}</button>` : ''}</div>`;
-  let misses = 0;
-  setLoader(() => {
-    let h = ''; for (let c = 0; c < 4; c++) { const z = quizPick(null, true); if (z) h += zHTML(z); }
+  const o = dayState();
+  S.qseen.clear();   // shown but not answered: may come again
+  const done = o.eKey && parseKey(o.eKey), ez = done ? { b: done.b, i: done.i, essay: true, why: '今天的申論題' } : todayEssay();   // once rated it stays, with its rating
+  feed.innerHTML = `<div class="sec-h"><h2>複習<small>答錯的隔天再出，答對的間隔 3、7、16、35 天${bank}${n ? ` · 共答 ${fmt(n)} 次 · 答對 ${Math.round(ok / n * 100)}%` : ''}</small></h2>${wrong ? `<button class="pill" data-act="wrongs">答錯 ${fmt(wrong)}</button>` : ''}</div>${dayHTML(o)}`;
+  if (ez) feed.insertAdjacentHTML('beforeend', zHTML(ez) + (done ? '' : '<div class="row-end" style="padding:0 20px"><button class="pill" data-act="eskip">換一題申論</button></div>'));
+  let left = S.extra ? Infinity : DAILY.q - o.q, misses = 0;
+  const end = `<div>—— ${S.extra ? '這些段落暫時出不了題目，多讀幾段再回來' : `今天的 ${DAILY.q} 題就到這裡`} ——</div>${S.extra ? '' : '<button class="pill" data-act="more">再多練幾題</button>'}`;
+  setLoader(left > 0 ? () => {
+    let h = ''; for (let c = 0; c < 4 && left > 0; c++) { const z = quizPick(null, true); if (z) { h += zHTML(z); left--; } }
     if (!h && ++misses > 2) return false;
-    feed.insertAdjacentHTML('beforeend', h); return true;
-  }, '<div>這些段落暫時出不了題目，多讀幾段再回來。</div>');
+    feed.insertAdjacentHTML('beforeend', h); return left > 0;
+  } : null, end);
 }
 
 /* ================= sheets ================= */
@@ -1713,12 +1851,18 @@ function readBackup(d) {
   if (!d || d.app !== 'chuandu' || !Array.isArray(d.books) || !d.books.every(okRec)) throw new Error('這不是串讀的備份檔');
   if (d.v > 1) throw new Error('這份備份來自較新的版本，請先更新 App');
   const r = { moved: 0, lost: 0, waiting: [] };
-  for (const rec of d.books) {
+  for (const raw of d.books) {
+    const rec = { title: raw.title, n: num(raw.n), items: raw.items.map(o => {
+      const x = { i: o.i, t: o.t }; if (o.q) x.q = 1; if (o.e) x.e = 1;
+      for (const name of REC) { const v = Array.isArray(o[name]) ? clean(name, o[name][0]) : null; if (v) x[name] = [v, num(o[name][1])]; }
+      if (Array.isArray(o.at)) x.at = [o.at[0] ? 1 : 0, num(o.at[1])];
+      return x;
+    }) };
     const b = ownBooks().find(x => x.title === rec.title);
     if (!b) { S.st.wait[rec.title] ||= rec; r.waiting.push(rec.title); continue; }
     const x = applyRecord(rec, b); r.moved += x.moved; r.lost += x.lost;
   }
-  for (const k in d.lost || {}) S.st.lost[k] ||= d.lost[k];
+  for (const k in d.lost || {}) { const v = clean('lost', d.lost[k]); if (v) S.st.lost[k] ||= v; }
   return r;
 }
 function backupDue(now = Date.now()) {   // days since the last backup (or since the first thing worth one), when that is too long
@@ -1792,6 +1936,13 @@ document.addEventListener('click', async e => {
     case 'ans': answerQuiz(t, b, i, k); break;
     case 'bans': answerBook(t, b, i, k); break;
     case 'bsend': answerBook(t, b, i, k, true); break;
+    case 'rate': {
+      const r = rateEssay(k, +t.dataset.g);
+      saveState(); refreshPost(k); paintDay(k); toast(nextText(r)); break;
+    }
+    case 'askclaude': try { await navigator.clipboard.writeText(markingText(b, i)); toast('已複製，貼給 Claude 就能批改'); } catch (err) { toast('瀏覽器不允許複製'); } break;
+    case 'more': S.extra = true; render(false); break;
+    case 'eskip': if (S.eToday) S.eSkip.add(keyOf(S.eToday.b, S.eToday.i)); S.eToday = null; render(false); break;
     case 'wrongs': S.tab = 'saved'; S.savedFilter = 'wrong'; render(); break;
     case 'sf': S.savedFilter = t.dataset.f; render(false); break;
     case 'topic': closeSheet(true); openTopic(t.dataset.t); break;
@@ -1825,7 +1976,7 @@ function refreshPost(k) {
   document.querySelectorAll(`#feed .bq[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"] [data-act=note]`).forEach(el => el.classList.toggle('on', !!S.st.notes[k]));
   document.querySelectorAll(`#feed .post:not(.quiz):not(.bexp)[data-b="${CSS.escape(r.b.id)}"][data-i="${r.i}"]`).forEach(el => {
     const seq = el.classList.contains('seq'), reply = el.classList.contains('reply');
-    el.outerHTML = postHTML(r.b, r.i, { seq, reply, showNote: S.tab === 'saved', q: reply ? el.dataset.q : S.tab === 'search' ? S.q : '' });
+    el.outerHTML = postHTML(r.b, r.i, { seq, reply, ask: !!el.dataset.ask, showNote: S.tab === 'saved', q: reply ? el.dataset.q : S.tab === 'search' ? S.q : '' });
   });
 }
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; render(); }));
@@ -1896,10 +2047,10 @@ const SYNC = {
     for (const p in e) {
       const [t, v] = e[p]; if (v == null) continue;
       if (p === 'lastUnit') { const at = v.lastIndexOf('#'), id = ids.from.get(v.slice(0, at)); if (id) last = id + v.slice(at); continue; }
-      if (p === 'backupAt') { S.st.backupAt = Math.max(S.st.backupAt || 0, v); continue; }
-      if (p.startsWith('lost/')) { lost[p.slice(5)] = v; continue; }
+      if (p === 'backupAt') { S.st.backupAt = Math.max(S.st.backupAt || 0, num(v)); continue; }
+      if (p.startsWith('lost/')) { const x = clean('lost', v); if (x) lost[p.slice(5)] = x; continue; }
       const name = p.slice(0, p.indexOf('/')), rest = p.slice(name.length + 1), bk = SYNC.bookOf(p), id = ids.from.get(bk);
-      if (id && next[name]) next[name][id + rest.slice(bk.length)] = typeof v === 'object' ? { ...v } : v;
+      if (id && next[name]) { const x = clean(name, v); if (x != null) next[name][id + rest.slice(bk.length)] = x; }
     }
     const before = JSON.stringify(SYNC.flat(ids));
     for (const name in next) {   // keep what belongs to books the record has never heard of (samples)
