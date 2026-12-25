@@ -9,7 +9,7 @@ in any folder below it). names.json, next to this program:
   indent  {"law 14": ["how the line begins"]}: lines that belong to the paragraph above, where the data does not show it
 
 It writes, into the folder the site serves:
-  index.json     {"v": date of the data, "laws": [[name, file, last change, version, written anew, short names, former names, articles, repealed]], "other": [names]}
+  index.json     {"v": date of the data, "from": [that of the laws, that of the regulations], "laws": [[name, file, last change, version, written anew, short names, former names, articles, repealed]], "other": [names]}
                  articles: "1~174,174-1,175". other: names the reader has to know, to not take them for another law
   <file>.json    {"n": name, "d": last change, "a": [{"no": "1", "x": text, a paragraph a line, "e": when it takes effect}]}
 shi.json and xian.json (the rulings, from build_shi.py) are listed in the index when they are there.
@@ -32,12 +32,13 @@ def load(folder):
         if len(found) != 1:
             sys.exit(f'{name}: found {len(found)} of them under {folder}, need one')
         j = json.loads(found[0].read_text(encoding='utf-8-sig'))
-        dates.append(re.match(r'(\d+)/(\d+)/(\d+)', j['UpdateDate']).groups())
+        dates.append('%04d-%02d-%02d' % tuple(map(int, re.match(r'(\d+)/(\d+)/(\d+)', j['UpdateDate']).groups())))
         for x in j['Laws']:
+            x['asof'] = dates[-1]
             n = NEW.sub('', x['LawName'].strip())
             if n not in laws or (laws[n]['LawAbandonNote'] and not x['LawAbandonNote']):   # the one in force
                 laws[n] = x
-    return laws, max('%04d-%02d-%02d' % tuple(map(int, d)) for d in dates)
+    return laws, dates
 
 
 def roc(d):
@@ -217,8 +218,17 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('data'); ap.add_argument('-o', default='law')
     a = ap.parse_args(); dest = pathlib.Path(a.o); dest.mkdir(parents=True, exist_ok=True)
     conf = json.loads((pathlib.Path(__file__).parent / 'names.json').read_text(encoding='utf-8'))
-    laws, date = load(a.data); index = dest / 'index.json'
-    was = {r[0]: r for r in json.loads(index.read_text(encoding='utf-8'))['laws']} if index.exists() else {}
+    laws, dates = load(a.data); index = dest / 'index.json'
+    j = json.loads(index.read_text(encoding='utf-8')) if index.exists() else {'v': '', 'laws': []}; was = {r[0]: r for r in j['laws']}
+    if any(d < o for d, o in zip(dates, j.get('from') or [j['v']] * 2)):   # the official site has several machines, and some are a week behind
+        print(f'this data is of {dates}, what is here is newer: only the short names are brought up to date')
+        short = shorts(conf['short'], {n: r for n, r in was.items() if r[1] not in ('shi', 'xian')}, laws)
+        for n, r in was.items():
+            r[5] = [s for s, t in short.items() if t == n]; r[6] = [o for o in r[6] if o not in short]
+        s = dump({**j, 'laws': '@', 'other': [o for o in j['other'] if o not in short]}, was.values()) + '\n'
+        if index.read_text(encoding='utf-8') != s:
+            index.write_text(s, encoding='utf-8', newline='\n'); print('short names changed')
+        return
     rows, texts, same, before = {}, {}, {}, set()
     for n, x in laws.items():
         if x['LawAbandonNote'] and n not in conf['gone']:
@@ -231,7 +241,7 @@ def main():
         before |= set(far[1])
         if not arts:
             continue   # written without 第…條: there is no article to show
-        eff = effect(x['LawEffectiveNote'], date) if x['LawEffectiveNote'] else {}; out = []
+        eff = effect(x['LawEffectiveNote'], x['asof']) if x['LawEffectiveNote'] else {}; out = []
         for no, text in arts:
             for b in conf['indent'].get(f'{n} {no}', []):
                 if '\n' + b not in text:
@@ -263,7 +273,7 @@ def main():
         if p.exists():
             s = p.read_text(encoding='utf-8'); x = json.loads(s)
             order.append([name, file, x['d'], hashlib.sha256(s.encode()).hexdigest()[:7], '', [], [], runs(r['no'] for r in x['a']), 0])
-    s = dump({'v': date, 'laws': '@', 'other': other}, order) + '\n'
+    s = dump({'v': min(dates), 'from': dates, 'laws': '@', 'other': other}, order) + '\n'
     if index.exists() and index.read_text(encoding='utf-8') == s:
         print('nothing changed'); return
     index.write_text(s, encoding='utf-8', newline='\n')

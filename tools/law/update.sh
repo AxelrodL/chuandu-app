@@ -13,8 +13,15 @@ PY=python; command -v python >/dev/null || PY=python3
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+get() {   # the site sometimes answers with an error message in place of the archive
+  for _ in 1 2 3 4; do
+    if curl -sS -f -L -m 900 --retry 4 --retry-delay 20 --retry-all-errors -A Mozilla/5.0 -o "$2" "$1" && "$PY" -I -m zipfile -t "$2" >/dev/null 2>&1; then return; fi
+    sleep 20
+  done
+  echo "! no archive from $1"; return 1
+}
 for k in law order; do
-  curl -sS -f -L -m 900 --retry 4 --retry-delay 20 --retry-all-errors -A Mozilla/5.0 -o "$work/$k.zip" "https://law.moj.gov.tw/api/ch/$k/json"
+  get "https://law.moj.gov.tw/api/ch/$k/json" "$work/$k.zip"
   mkdir "$work/$k"
   "$PY" -I -m zipfile -e "$work/$k.zip" "$work/$k"
 done
