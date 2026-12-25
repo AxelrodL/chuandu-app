@@ -1,6 +1,6 @@
 // 串讀 service worker: lets the installed app open offline.
 // The page itself is network-first (updates arrive whenever you're online);
-// CDN libraries and fonts are cache-first (they're pinned versions).
+// CDN libraries and fonts are cache-first (they're pinned versions).  The laws (law/) are the page's own business: it stores them itself.
 const CACHE = 'chuandu-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const CDN = ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'];
@@ -17,6 +17,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    const c = await caches.open(CACHE); for (const r of await c.keys()) if (new URL(r.url).pathname.includes('/law/')) await c.delete(r);   // the version before this one kept them
     await self.clients.claim();
   })());
 });
@@ -25,6 +26,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.origin === location.origin && url.pathname.includes('/law/')) return;   // the page keeps the laws itself
   if (url.origin === location.origin) {
     e.respondWith((async () => {
       const c = await caches.open(CACHE);

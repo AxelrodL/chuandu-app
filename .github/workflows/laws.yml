@@ -1,0 +1,27 @@
+# Goes into the site's repository as .github/workflows/laws.yml (tools/publish_app.sh puts it there).
+name: Bring the laws up to date
+on:
+  schedule:
+    - cron: '23 20 * * 6'   # Sunday 04:23 in Taiwan; the official data changes on Fridays
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: laws
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/law/update.sh law --laws-only
+      - name: Publish what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A law
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git diff --cached --shortstat
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet -m "Laws as of $(sed -n 's/^{"v":"\([0-9-]*\)".*/\1/p' law/index.json)"
+          git push --quiet
+          gh api -X POST "repos/${{ github.repository }}/pages/builds"   # a push from a workflow does not start one
