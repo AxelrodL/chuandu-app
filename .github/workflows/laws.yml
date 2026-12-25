@@ -1,8 +1,10 @@
 # Goes into the site's repository as .github/workflows/laws.yml (tools/publish_app.sh puts it there).
+# The official data changes once a week. Not every machine of GitHub's gets through to that site, so it is tried every day until the data
+# here is less than a week old; only when three weeks have gone by without any is that a failure (GitHub then sends a mail).
 name: Bring the laws up to date
 on:
   schedule:
-    - cron: '23 20 * * 6'   # Sunday 04:23 in Taiwan; the official data changes on Fridays
+    - cron: '23 20 * * *'   # 04:23 in Taiwan
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,8 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - run: bash tools/law/update.sh law --laws-only
+      - uses: actions/checkout@v7
+      - id: age
+        run: |
+          day=$(sed -n 's/^{"v":"\([0-9-]*\)".*/\1/p' law/index.json); days=$(( ($(date +%s) - $(date -d "$day" +%s)) / 86400 ))
+          echo "The data is of $day, $days days old."; echo "days=$days" >> "$GITHUB_OUTPUT"
+          if curl -sS -f -o /dev/null --connect-timeout 20 -m 60 --retry 2 --retry-delay 20 --retry-all-errors -A Mozilla/5.0 https://law.moj.gov.tw/; then echo "open=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$days" -gt 21 ]; then echo "::error::The official site has not been reached for three weeks."; exit 1
+          else echo "::notice::This machine does not get through to the official site; the next try is tomorrow."; fi
+      - if: steps.age.outputs.open == 'yes' && (steps.age.outputs.days >= 7 || github.event_name == 'workflow_dispatch')
+        run: bash tools/law/update.sh law --laws-only
       - name: Publish what changed
         env:
           GH_TOKEN: ${{ github.token }}
