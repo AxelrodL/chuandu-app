@@ -160,6 +160,31 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .viewer.zoom img{width:250%;max-width:none;cursor:zoom-out}
 .mynote{margin:4px 0 6px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--raise);border-radius:0 10px 10px 0;font-size:14px;line-height:1.6;color:var(--fg2);white-space:pre-wrap}
 
+/* the laws a post names, as replies */
+.laws{margin:0 0 4px}
+.lawbar{display:inline-flex;align-items:center;gap:5px;padding:5px 8px 5px 0;font-size:13.5px;color:var(--mute)}
+.lawbar::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg) translate(-2px,-1px)}
+.lawbar[aria-expanded=true]::after{transform:rotate(225deg) translate(-2px,-1px)}
+.lawbar:hover,.lawmore:hover{color:var(--fg)}
+.law{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:10px;padding:11px 0;border-top:1px solid var(--line);--c:#5b6470}
+.law .av{width:26px;height:26px;font-size:12px}
+.law .meta{font-size:13.5px;line-height:1.4;flex-wrap:wrap}
+.law .meta b{white-space:normal}
+.law .meta .ch{flex:none;font-size:12.5px;font-variant-numeric:tabular-nums}
+.law .tag{--c:var(--mute);font-size:11px;padding:0 5px;line-height:16px}
+.law strong{display:block;margin:3px 0 2px;font-size:15px}
+.law p{margin:0 0 4px;font-size:14.5px;line-height:1.68;color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
+.law p.sub{padding-left:1em}
+.law p.drawn{padding:0;white-space:pre;overflow-x:auto;font:11px/1.25 MingLiU,monospace}
+.law p.on{color:var(--fg);font-weight:600}
+.law p.sub.on{font-weight:400}
+.law p i{font-style:normal;font-weight:500;color:var(--mute);margin-right:6px}
+.law p.nb{font-size:12.5px;line-height:1.55;color:var(--mute)}
+.law p.more{display:none}
+.law.full p.more{display:block}
+.law.full .lawmore{display:none}
+.lawmore{font-size:13.5px;color:var(--mute);padding:4px 0}
+
 /* seq head */
 .seqhead{position:sticky;top:58px;z-index:10;background:var(--panel);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px}
 .seqhead .tt{flex:1;min-width:0}
@@ -171,6 +196,7 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .earlier:hover{color:var(--fg)}
 .end{padding:28px 20px 40px;text-align:center;color:var(--mute);font-size:14px}
 .end .pill{margin-top:12px;color:var(--fg)}
+.end .pill.solid{color:var(--panel)}
 
 /* shelf */
 .sec-h{display:flex;align-items:center;gap:10px;padding:18px 20px 8px}
@@ -180,6 +206,7 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .unit:hover{background:var(--raise)}
 .unit .tt{flex:1;min-width:0}
 .unit .tt b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unit .tt .src{display:block}
 .unit .tt span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .group{border-bottom:1px solid var(--line);padding-bottom:8px}
 .topics{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
@@ -358,6 +385,7 @@ const DB = {
 /* ================= app state ================= */
 const S = {
   books: [], units: [], unitByKey: new Map(),
+  codes: [], laws: null, lawOpen: new Map(),   // 法典: the files, the names of their laws, the posts whose laws are open
   // lost: notes and likes whose text is not in the book's new version; wait: records of books not on the shelf now
   st: { likes: {}, marks: {}, notes: {}, progress: {}, lastUnit: null, quiz: {}, lost: {}, wait: {}, backupAt: 0 },
   tab: 'foryou', q: '', seen: new Set(), loadMore: null, endHTML: '', savedFilter: 'all',
@@ -707,6 +735,7 @@ function parseQ(head, body) {
 }
 async function parseTxt(file) {
   const text = decodeSmart(new Uint8Array(await file.arrayBuffer())).replace(/^﻿/, '');
+  if (/^\s*\[法典\]/.test(text)) return parseCode(text.replace(/\r\n?/g, '\n'), file.name.replace(/\.[^.]+$/, ''));
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const nonblank = lines.filter(l => l.trim());
   const blank = lines.length - nonblank.length;
@@ -1152,6 +1181,7 @@ function postHTML(b, i, o = {}) {
       <button class="act ic" data-act="share" aria-label="複製">${I.send}</button>
       ${o.seq && !o.reply ? '' : '<button class="orig" data-act="orig">讀原文 ›</button>'}
     </div>
+    ${lawsHTML(b, i)}
   </div>
   ${o.seq ? '' : '<button class="thr" data-act="thread">查看串文</button>'}
 </article>`;
@@ -1308,14 +1338,17 @@ function unitRow(u) {
   return `<button class="unit" data-act="unit" data-u="${esc(u.key)}" style="--c:${u.color}"><span class="av">${esc(u.badge)}</span>
     <span class="tt"><b>${esc(u.t)}</b><span>${fmt(n)} 條書摘${p == null ? '' : ` · 已讀 ${pct}%`}</span><div class="bar"><i style="width:${pct}%"></i></div></span></button>`;
 }
+const codesHTML = () => S.codes.length ? `<section class="group"><div class="sec-h"><h2>法典<small>貼文提到的法條，會列在那則貼文下面</small></h2></div>
+    ${S.codes.map(c => `<div class="unit"><span class="av" style="--c:#5b6470">法</span><span class="tt"><b>${esc(c.title)}</b><span>${fmt(c.laws.length)} 部法 · ${fmt(codeSize(c))} 條</span><span class="src">${esc(c.src)}</span></span>
+    <button class="pill" data-act="delcode" data-c="${esc(c.id)}">移除</button></div>`).join('')}</section>` : '';
 function renderShelf() {
   setLoader(null);
-  if (!S.books.length) { feed.innerHTML = SYNC.html() + backupHTML() + emptyHTML(); return; }
+  if (!S.books.length && !S.codes.length) { feed.innerHTML = SYNC.html() + backupHTML() + emptyHTML(); return; }
   const books = [...S.books].sort((a, b) => (a.sample - b.sample) || (b.added - a.added));
   feed.innerHTML = SYNC.html() + backupHTML() + books.map(b => `<section class="group">
     <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 條書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
     <button class="pill" data-act="delbook" data-b="${esc(b.id)}">移除</button></div>
-    ${b._units.map(unitRow).join('')}</section>`).join('') +
+    ${b._units.map(unitRow).join('')}</section>`).join('') + codesHTML() +
     `<div class="end"><button class="pill solid" data-act="import">匯入更多書</button></div>`;
 }
 
@@ -1652,6 +1685,7 @@ function expHTML(b, i, picks) {
     <div class="meta">${nameHTML(b, u)}<span class="tag">解析</span><span class="ch"></span></div>
     <div class="ansl">答案 ${q.ans.map(n => LET[n]).join('')}</div>
     <div class="exp">${lines || '<p>（書上沒有附解析）</p>'}</div>
+    ${lawsHTML(b, i)}
   </div>
 </article>`;
 }
@@ -1762,6 +1796,249 @@ function confirmSheet(title, body, okLabel, onOk) {
   el._ok = onOk;
 }
 
+/* ================= 法典：a post's laws, as replies ================= */
+// A TXT that starts with [法典] is not a book: it holds the text of laws (tools/law/build_law.py writes it).
+// It never goes into the feed, the quizzes or the reading record; a post that names one of its articles shows it below.
+//   [他法] names of laws that are not in the file     # 行政程序法 | 110-01-20 | 行程法 | 未收、廢止
+//   ## 174-1 ← article 174 之 1, then its text, a paragraph a line     [施行] when that article takes effect
+const words = s => text(s).split(/[、\s]+/).filter(Boolean);
+function cleanCode(c) {   // from a file or from the cloud: every field made anew
+  return { id: 'code' + hash(text(c.title)).toString(36), title: text(c.title), added: num(c.added) || Date.now(), sig: text(c.sig), src: text(c.src), other: (Array.isArray(c.other) ? c.other : []).map(text).filter(Boolean),
+    laws: (Array.isArray(c.laws) ? c.laws : []).map(l => ({ n: text(l.n), d: text(l.d), short: (Array.isArray(l.short) ? l.short : []).map(text).filter(Boolean), out: !!l.out, gone: !!l.gone, full: text(l.full),
+      arts: (Array.isArray(l.arts) ? l.arts : []).map(a => a.e ? { no: text(a.no), x: text(a.x), e: text(a.e) } : { no: text(a.no), x: text(a.x) }) })).filter(l => l.n && l.arts.length) };
+}
+function parseCode(src, title) {
+  const c = { title, laws: [], other: [], src: '' }; let law = null, art = null, x = 7, y = 11;
+  for (const l of src.split('\n')) {
+    let m;
+    for (let k = 0; k < l.length; k++) { const v = l.charCodeAt(k); x = Math.imul(x, 31) + v | 0; y = Math.imul(y, 131) + v | 0; }
+    if ((m = l.match(/^## (\d+(?:-\d+)?)\s*$/)) && law) law.arts.push(art = { no: m[1], x: '' });
+    else if (l.startsWith('# ')) { const [n, d = '', s = '', f = ''] = l.slice(2).split('|').map(t => t.trim()); art = null; c.laws.push(law = { n, d, short: words(s), out: f.includes('未收'), gone: f.includes('廢止'), full: (f.match(/全修([\d-]+)/) || [])[1], arts: [] }); }
+    else if ((m = l.match(/^\[(法典|資料|他法|施行)\]\s*(.*)$/))) { if (m[1] === '資料') c.src = m[2]; else if (m[1] === '他法') c.other = words(m[2]); else if (m[1] === '施行' && art) art.e = (art.e ? art.e + '\n' : '') + m[2]; }
+    else if (art && l.trim()) art.x += (art.x ? '\n' : '') + l.trimEnd();
+  }
+  c.sig = (x >>> 0).toString(36) + (y >>> 0).toString(36);
+  const code = cleanCode(c); if (!code.laws.length) throw new Error('沒有讀到法條'); return code;
+}
+const artAt = (l, no) => S.laws.at.get(l).get(no);   // where article `no` stands in the law; undefined: the law has none
+const codeSize = c => c.laws.reduce((n, l) => n + l.arts.length, 0);
+function indexLaws() {   // every name a law goes by → the law; a law in two files: the later text
+  const by = new Map(), other = new Set();
+  for (const c of S.codes) for (const l of c.laws) { const was = by.get(l.n); if (!was || l.d.padStart(9, '0') > was.d.padStart(9, '0')) by.set(l.n, l); }
+  const at = new Map([...by.values()].map(l => [l, new Map(l.arts.map((a, k) => [a.no, k]))]));
+  for (const l of at.keys()) for (const s of l.short) if (!by.has(s)) by.set(s, l);
+  for (const c of S.codes) for (const n of c.other) if (!by.has(n)) other.add(n);
+  S.laws = { by, other, at, max: Math.max(0, ...[...by.keys(), ...other].map(n => n.length)) };
+  for (const b of S.books) b._law = null;
+}
+async function putCode(code) {   // new, or in place of the one with that title: one record, stored whole or not at all
+  try { await DB.put(stored(code)); } catch (e) { console.warn(e); throw noRoom(e); }
+  S.codes = [...S.codes.filter(c => c.id !== code.id), code]; indexLaws(); SYNC.kick();
+}
+async function removeCode(code) { S.codes = S.codes.filter(c => c !== code); indexLaws(); await DB.del(code.id); }
+
+const CNUM = '〇一二三四五六七八九';
+function numOf(s) {
+  s = s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/零/g, '〇');
+  if (/^\d+$/.test(s)) return +s;
+  if (!/[十百千]/.test(s)) return +[...s].map(c => CNUM.indexOf(c)).join('');
+  let n = 0, u = 0;
+  for (const c of s) { const k = CNUM.indexOf(c); if (k >= 0) u = k; else { n += (u || 1) * { 十: 10, 百: 100, 千: 1000 }[c]; u = 0; } }
+  return n + u;
+}
+const LN = '(?:[0-9０-９]+|[〇零一二三四五六七八九十百千]+)', LSUB = `(?:\\s*條?\\s*之\\s*${LN}(?![0-9部般切些行併定致律樣人項款目]))?`;
+const LEND = '(?:施行細則|施行法|法|條例|細則|規則|辦法|通則|標準|要點|準則|規程|綱要|條文)', LENDS = new RegExp(LEND, 'g'), LENDED = new RegExp(LEND + '$');
+// 第 6、7 條; 第十二條之一; 第 12 至 14 條; §15; 條例14條 (the 第 left out)
+const CITE = new RegExp(`(?:(?:第\\s*|(?<=(?:法|條例|規則|辦法|細則))(?=[0-9]))(${LN}${LSUB}(?:\\s*[、,，及與或和至～~－-]\\s*(?:第\\s*)?${LN}${LSUB})*)\\s*條(?!例)(?:\\s*之\\s*(${LN})(?![部般切些行併定致律樣人項款目年月日]))?|§\\s*([0-9]+(?:(?:-|之)[0-9]+)?))`, 'g');
+// what may follow the number of an article and still be about it: 第 1 項第 2 款、第 3 項後段; ⅠⅡ
+const PART = new RegExp(`(?:\\s*[、,及與或和至]?\\s*第\\s*${LN}(?:\\s*[、,及與或和至]\\s*(?:第\\s*)?${LN})*\\s*[項款目](?:之${LN})?|\\s*[、,及與或]?\\s*(?:前段|中段|後段|但書|本文|序文|各款|各項)|\\s*[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+)*`, 'y');
+const NEXT = /^(?:之?規定|所定|等)?\s*(?:（[^（）]*）)?\s*(?:[、,，及與或和至～~－-]|以及|暨|並)*\s*$/;   // between two articles of one law
+const NOTLAW = /(?:契約|契約書|合約|合約書|約款|條款|公約|協定|協約|憲章|章程|學則|草案|提案|說明書|須知|規章|手冊|聘約|綱領|基準|注意事項|作業規定|公報|判決|裁定)$/;
+const SAYS = new RegExp(`(?<!基)(本|同|該|此|前揭|前開|上開|上述|前述|系爭|舊|新|現行|修正前|修正後|行為時)(${LEND})(施行細則|施行法)?$`);
+const ABROAD = /(?:德國|日本|美國|法國|英國|韓國|瑞士|奧地利|奧國|歐盟|大陸|中國|外國|聯邦|(?<![0-9０-９一二三四五六七八九十月])[德日美奧韓])(?:之|的|舊|新|現行)*$/;
+const OLD = /(?:行為時|修正前|廢止前|處分時|裁處時|舊)(?:之|的)?「?$/, OLDP = /行為時|修正前|廢止前|舊法/;
+const DATED = new RegExp(`(${LN})年(${LN})月(${LN})日[^，。；】）]{0,12}(?:制定|修正|公布|發布|施行)`), DATEDBY = new RegExp(DATED.source + '[^，。；】）]{0,6}[之的]$');
+const dayNum = (y, m, d) => y * 10000 + m * 100 + d, lawDay = l => dayNum(...l.d.split('-').map(Number));
+const older = (l, m) => !!(l && m && dayNum(numOf(m[1]), numOf(m[2]), numOf(m[3])) < lawDay(l));   // the text speaks of the law as it was before its last change
+const LINE = /(?:^|[\n\u2028])[>\s]*(?:(?:[一二三四五六七八九十]{1,3}、|[㈠-㈩]|[0-9]{1,2}[.、]|〔註[0-9]+〕)\s*)?$/;   // nothing before it on its line but a number
+const kindOfLaw = n => (n.match(LENDED) || [''])[0].replace(/^施行(?=法|細則)/, '');
+// the law whose name ends at `at`: the longest name known there. l: null for a law that is not in the files
+function lawEndingAt(t, at) {
+  const L = S.laws;
+  for (let n = Math.min(L.max, at); n >= 2; n--) { const s = t.slice(at - n, at), l = L.by.get(s); if (l || L.other.has(s)) return { l: l || null, n: s, s: at - n }; }
+  return null;
+}
+function lawAbbr(t, at, sec) {   // 行程§15; 民§184; （訴願第 12 條）; 行政程序第 123 條
+  for (let n = Math.min(4, at); n >= (sec ? 1 : 2); n--) { const l = S.laws.by.get(t.slice(at - n, at) + '法'); if (l && (sec || n === 4 || /[（(、，]/.test(t[at - n - 1] || ''))) return { l, n: l.n, s: at - n }; }
+  return sec && /[一-鿿]$/.test(t.slice(0, at)) && !/(?:[準適]用|[依按照及與和或暨、])$/.test(t.slice(0, at)) ? { l: null, n: '法', s: at } : null;   // 強保§28: an abbreviation we do not know
+}
+function itemsOf(part) {   // the paragraphs (項) it speaks of
+  const out = [], m = part.match(/^\s*([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])/); if (m) out.push('ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ'.indexOf(m[1]) + 1);
+  let last = 0, end = 0;
+  for (const g of part.matchAll(new RegExp(`第\\s*(${LN}(?:\\s*[、,及與或和至～~-]\\s*(?:第\\s*)?${LN})*)\\s*項`, 'g'))) {
+    for (const v of g[1].matchAll(new RegExp(`(^|[^${CNUM}十百千\\d]*)(${LN})`, 'g'))) {
+      const n = numOf(v[2]), run = /[至～~-]/.test(v[1]) || (!v.index && /^\s*[至～~-]\s*$/.test(part.slice(end, g.index)));
+      if (run && last && n - last < 9) for (let k = last + 1; k < n; k++) out.push(k);   // 第 1 項至第 3 項
+      out.push(last = n);
+    }
+    end = g.index + g[0].length;
+  }
+  return out;
+}
+// Does the post quote the article as it reads now? true, false, or null when it does not quote it: 第 5 條規定：「…」, or the article below its number
+const QUOTED = /^[^，、。；「」條\n\u2028]{0,14}[：:]\s*「([^」]+)/, QUOTED_BELOW = /^(?:（[^（）]*）|[：:\s])*[\n\u2028][>\s]*([^\n\u2028]+)/;
+const bareText = s => s.replace(/（[^（）]*）|[^一-鿿]|[〇零一二三四五六七八九十百千]/g, '');
+function quotedAs(l, no, tail, alone) {
+  const m = tail.match(QUOTED) || (alone && tail.match(QUOTED_BELOW)), k = m ? artAt(l, no) : null; if (k == null || /立法|理由|說明|草案/.test(m[0].slice(0, m[0].length - m[1].length))) return null;
+  const q = bareText(m[1]).slice(0, 60), a = bareText(l.arts[k].x); let hit = 0; const n = q.length - 3; if (n < 8) return null;
+  for (let j = 0; j < n; j++) if (a.includes(q.slice(j, j + 4))) hit++;
+  return hit / n >= .7 ? true : hit / n < .5 ? false : null;
+}
+// Reads post n of a section, given what the posts before it said (`was`), and finds the articles it names. 本法, 同法 and a bare
+// 第 5 條 are followed back to the law they stand for; where that could be more than one law, nothing is shown rather than a guess.
+//   head: the law whose articles are being quoted, one a line     def: 訴願法（下稱本法）     cited, seen: the last law of each kind
+//   with an article, and without     only: the one law of its kind in this section, false when there are more
+const noLaws = def => ({ head: null, last: null, def: def || {}, cited: {}, seen: {}, only: {} });
+const CONST = /憲法$/;   // 「違反憲法」 is everywhere: it is not what 本法 or 同法 stands for unless one of its articles was named
+function readLaws(t, was, n) {
+  const st = { head: was.head, last: was.last, def: { ...was.def }, cited: { ...was.cited }, seen: { ...was.seen }, only: { ...was.only } }, refs = [], ev = [], names = [], here = {};
+  let named = null, prev = null;
+  const meet = (l, k) => { if (!(k in st.only)) st.only[k] = l; else if (st.only[k] !== l) st.only[k] = false; if (!(k in here)) here[k] = l; else if (here[k] !== l) here[k] = false; };
+  const cite = (l, name, old) => {
+    const k = kindOfLaw(name), v = { l, n, old, one: true }, up = name.match(/^(.+?)施行(?:細則|法)$/); if (up) v.up = S.laws.by.get(up[1]) || null;
+    meet(l, k); st.last = st.cited[k] = st.seen[k] = v; named = null; return v;
+  };
+  for (const m of t.matchAll(LENDS)) {
+    const e = m.index + m[0].length, d = Object.keys(was.def).filter(k => !SAYS.test(k) && t.slice(0, e).endsWith(k)).sort((a, b) => b.length - a.length)[0], x = lawEndingAt(t, e) || (d && { l: was.def[d].l, n: d, s: e - d.length });
+    if (x) { while (names.length && names[names.length - 1].s >= x.s) names.pop(); names.push({ ...x, e }); }
+    else if (m[0] !== '法' && /[\u4e00-\u9fff]{3}$/.test(t.slice(0, m.index)) && !SAYS.test(t.slice(0, e))) names.push({ l: null, n: m[0], s: m.index, e });   // 高雄市市有財產管理規則: a law of that kind, but not one we know
+  }
+  for (const x of names) ev.push({ s: x.e, x });
+  for (const m of t.matchAll(/（[^（）]{0,16}?(?:下稱|簡稱|以下稱)[：:]?「?([^（）「」]{2,24}?)」?）/g)) if (LENDED.test(m[1])) ev.push({ s: m.index, d: m[1] });
+  for (const m of t.matchAll(CITE)) ev.push({ s: m.index, m });
+  ev.sort((a, b) => a.s - b.s || (a.m ? 1 : -1));
+  for (const { s, m, x, d } of ev) {
+    if (d) { const y = lawEndingAt(t, t.slice(0, s).replace(/[」』\s]+$/, '').length); st.def[d] = { l: y ? y.l : null, n }; continue; }
+    if (x) {
+      const l = ABROAD.test(t.slice(0, x.s)) ? null : x.l, k = kindOfLaw(x.n); if (CONST.test(x.n)) { named = null; continue; }
+      named = { l, k, e: x.e }; meet(l, k); st.seen[k] = { l, n, one: true }; continue;
+    }
+    const pre = t.slice(0, s).replace(/(?:[\s\u2028>「『」』》〉：:*【】]|（[^（）]{0,60}）|【[^【】]{0,40}】|(?<=法)本文)*$/, ''), mid = t.slice(pre.length, s), line = LINE.test(t.slice(0, s));
+    PART.lastIndex = s + m[0].length; const part = (PART.exec(t) || [''])[0], end = s + m[0].length + part.length, joined = !!prev && !line && s - prev.end < 60 && NEXT.test(t.slice(prev.end, s));
+    const near = named && !/[。；\n\u2028]/.test(t.slice(named.e, s)) ? named : null;   // a law named in this very sentence
+    let r = null, how, from = s;
+    if (joined) { r = prev.r; how = '接'; }
+    else {
+      const y = lawEndingAt(t, pre.length) || lawAbbr(t, pre.length, !!m[3]), says = !y && pre.match(SAYS), b4 = pre.slice(0, y ? y.s : says ? says.index : pre.length);
+      const def = !y && Object.keys(st.def).filter(k => pre.endsWith(k) && /(?:^|[^\u4e00-\u9fff]|[依據按查諸為與及或由違反自於在照用開揭是又得])$/.test(pre.slice(0, -k.length))).sort((a, b) => b.length - a.length)[0];
+      const dated = (t.slice(end, end + 40).match(/^\s*（[^（）]*）/) || [''])[0];   // 都市更新條例第 10 條（97 年 1 月 16 日修正公布）
+      const aged = l => OLD.test(b4) || OLDP.test(mid) || older(l, b4.match(DATEDBY)) || older(l, mid.match(DATED)) || older(l, dated.match(DATED));
+      if (y) from = y.s;
+      if (y) { const l = ABROAD.test(b4) ? null : y.l; r = cite(l, y.n, aged(l)); how = '名'; if (/[\n\u2028]/.test(mid) || LINE.test(t.slice(0, y.s))) st.head = r; }
+      else if (def) { const l = st.def[def].l; how = '稱'; r = cite(l, l ? l.n : def, aged(l)); }
+      else if (says) {
+        const k = says[2]; how = says[1]; let v = null;
+        const back = (w, far) => w && (w.n === n || (n - w.n <= far && (st.only[k] === w.l || (n - w.n <= 2 && w.one)))) ? w : null;
+        if (how === '本') {   // the law that this text is part of
+          const h = st.head && st.head.n === n ? st.head : st.last && st.last.n === n && st.last.up !== undefined ? st.last : null;
+          if (h) v = h.up !== undefined && k !== kindOfLaw(h.l ? h.l.n : '') ? { ...h, l: h.up } : h.l && kindOfLaw(h.l.n) === k ? h : null;
+          else if (st.only[k] && st.seen[k]) v = { ...st.seen[k], l: st.only[k] };
+        } else if (near && (near.k === k || k === '法')) v = { l: near.l, n };
+        else {
+          v = back(st.cited[k], 4); if (k === '法' && st.last && st.last.n === n && (!v || v.n < n || st.last.at > v.at)) v = st.last;   // 促進產業升級條例第 25 條及同法第 26 條之 1
+          if (!v || v.n < n) v = back(st.seen[k], 2) || v;
+          if (v && v.n < n && st.def['本' + k] && st.def['本' + k].l !== v.l) v = null;
+        }
+        let l = v ? v.l : null; if (l && says[3]) l = S.laws.by.get(l.n + says[3]) || null;
+        r = l ? cite(l, l.n, (v.old && !/新|現行|修正後/.test(how)) || /舊|修正前|行為時/.test(how) || aged(l)) : { l: null };
+      }
+      else if (NOTLAW.test(pre) || (LENDED.test(pre) && !/(?:依|合|違|不|方|無|立|司|用|作|守|執)法$/.test(pre))) { how = '他'; r = cite(null, (pre.match(LENDED) || ['法'])[0]); if (/[\n\u2028]/.test(mid)) st.head = r; }
+      else if (line) {
+        how = '行'; r = st.head && n - st.head.n <= 8 ? st.head : st.last && n - st.last.n === 1 && st.last.one ? st.last : { l: null };
+        if (r.l) { const up = r.up; r = cite(r.l, r.l.n, r.old); if (up !== undefined) r.up = up; st.head = r; }
+      }
+      else {
+        how = '單'; const h = st.head, said = h && h.e != null && h.n === n && st.last && h.l === st.last.l ? t.slice(h.e, s) : null;
+        const inside = said != null && !/(?:^|[\n\u2028])[>\s]*[㈠-㈩〔※]/.test(said) && (/^[^\n\u2028，。；]{0,8}[\n\u2028]/.test(said) || said.split(/[「『]/).length > said.split(/[」』]/).length);   // within an article that is being quoted
+        r = near ? cite(near.l, near.l ? near.l.n : near.k, false) : st.last && st.last.n === n && (inside || ((!named || named.l === st.last.l) && !/[\n\u2028]/.test(t.slice(st.last.at, s)))) ? st.last : { l: null };
+      }
+    }
+    if (st.last) st.last.at = s;
+    const nos = [], body = m[1] || m[3];
+    for (const g of body.matchAll(new RegExp(`(${LN})(?:\\s*條?\\s*[之-]\\s*(${LN}))?`, 'g'))) nos.push(numOf(g[1]) + (g[2] ? '-' + numOf(g[2]) : ''));
+    if (m[2] && nos.length) nos[nos.length - 1] += '-' + numOf(m[2]);
+    if (st.head === r && r.e == null) r.e = end;
+    const as = r.l && nos.length === 1 && !joined ? quotedAs(r.l, nos[0], t.slice(end, end + 400), LINE.test(t.slice(0, from))) : null;
+    refs.push({ s, e: end, r, how, as, nos, items: nos.length === 1 ? itemsOf(part) : [], span: /[至～~]/.test(body), to: joined && /[至～~]\s*$/.test(t.slice(prev.end, s)), g: joined ? refs[refs.length - 1].g : refs.length });
+    prev = { end, r };
+  }
+  for (const v of [st.last, ...Object.values(st.seen)]) if (v && v.n === n && v.l) v.one = here[kindOfLaw(v.l.n)] === v.l;
+  return { refs, at: st };
+}
+const lawText = p => fullText(p) + (p.q ? '\n' + p.q.exp.map(e => e.t).join('\n') : '');   // a question: with its explanation, below which its laws are shown
+// a post's articles: [{ l: law, k: which of its articles, items: [項], old, as }]. Read a chapter at a time, kept until the laws change.
+function lawsOf(b, i) {
+  if (b.sample || !S.laws || !S.laws.by.size) return [];
+  const kept = b._law ||= []; if (kept[i]) return kept[i];
+  const top = b.toc.filter(e => e.d === 0).map(e => e.p), a = Math.max(0, ...top.filter(p => p <= i)), z = Math.min(b.posts.length, ...top.filter(p => p > i)), heads = new Set(b.toc.filter(e => e.d <= 2).map(e => e.p));
+  let st = noLaws();
+  for (let n = a; n < z; n++) {
+    if (n > a && heads.has(n)) st = noLaws(st.def);
+    const q = b.posts[n].q, r = readLaws(lawText(b.posts[n]), q ? noLaws() : st, n); if (!q) st = r.at;
+    kept[n] = lawList(r.refs);
+  }
+  return kept[i];
+}
+function lawList(refs) {
+  const out = new Map(), named = new Set(), short = new Set(); let last = null;
+  for (const x of refs) { if (x.how === '名') named.add(x.g); if (x.r.l && x.nos.some(n => artAt(x.r.l, n) == null)) short.add(x.g); }
+  for (const x of refs) {
+    const l = x.r.l; if (!l || (short.has(x.g) && !named.has(x.g))) { last = null; continue; }   // 同法第 49 條至第 50 條之 1, and the law has no 50 之 1: then it is not that law
+    const at = x.nos.map(n => artAt(l, n)), ks = new Set(at.filter(k => k != null)), end = at[at.length - 1];
+    const from = x.span && at.length > 1 ? at[at.length - 2] : x.to && last && last.l === l ? last.k : null;
+    if (from != null && end != null && end - from > 1 && end - from < 5) for (let k = from; k < end; k++) ks.add(k);   // 第 12 條至第 14 條; of a longer run, only its two ends
+    for (const k of [...ks].sort((a, b) => a - b)) {
+      const id = l.n + '#' + k, o = out.get(id);
+      if (!o) out.set(id, { l, k, items: [...x.items], old: !!x.r.old, as: x.as }); else { for (const v of x.items) if (!o.items.includes(v)) o.items.push(v); o.old = o.old && !!x.r.old; o.as = o.as ?? x.as; }
+    }
+    last = end != null ? { l, k: end } : null;
+  }
+  return [...out.values()];
+}
+const lawNo = no => { const [a, b] = no.split('-'); return `第 ${a} 條${b ? '之 ' + b : ''}`; };
+// a line that belongs to the paragraph (項) above it: indented in the official data, numbered 一、（一）1. 甲、第一類, or drawn as a table
+const SUBITEM = /^(?:\s{4}|\s*(?:[（(]?[一二三四五六七八九十]+(?:[、）)．](?!三級防制區之)|[ \u3000]+)|[（(]?[0-9０-９]+[、.．）)]|[㈠-㈩①-⑳]|[甲乙丙丁戊己庚辛壬癸]、|第[一二三四五六七八九十]+類[：\s]))/;
+const DRAWN = /[│┌├└╭╰]|──|^\s{12}/, ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'], LAW_SHOW = 260, LAW_FIRST = 3;
+const FULL_SINCE = 100;   // a law written anew since then (民國): a book may still go by the numbers before it
+const lawNote = ({ l, old, as }) => {
+  const now = l.gone ? '廢止前的條文' : '現行條文', d = l.full.replace(/-/g, '.');
+  return old ? `貼文說的是舊條文，這裡是${now}` : as === false ? `貼文引的文字和${now}不同，可能是更早的條文` : as == null && !l.gone && parseInt(l.full) >= FULL_SINCE ? `這部法 ${d} 全文修正過，更早的書條號可能不同` : '';
+};
+function lawHTML(o) {   // one article as a reply; what the post does not speak of is folded when the article is long
+  const { l, k, items } = o, a = l.arts[k], ps = [], note = lawNote(o); let n = 0, len = 0;
+  for (const t of a.x.split('\n')) {
+    const drawn = DRAWN.test(t), last = ps[ps.length - 1];
+    if (drawn && last && last.drawn) last.t += '\n' + t; else ps.push({ t: drawn ? t : t.trim(), drawn, head: !last || !(drawn || SUBITEM.test(t)), no: 0 });
+  }
+  for (const p of ps) p.no = p.head ? ++n : n;
+  const hit = items.filter(v => v <= n), long = a.x.length > LAW_SHOW + 80;
+  const rows = ps.map(p => {
+    const on = hit.includes(p.no), show = !long || (hit.length ? on : len < LAW_SHOW), c = [!p.head && 'sub', p.drawn && 'drawn', on && n > 1 && 'on', !show && 'more'].filter(Boolean).join(' '); len += p.t.length;
+    return { show, h: `<p${c ? ` class="${c}"` : ''}>${p.head && n > 1 ? `<i>${ROMAN[p.no] || p.no}</i>` : ''}${esc(p.t)}</p>` };
+  });
+  const tags = [l.gone && '已廢止', l.out && '法典未收'].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
+  return `<div class="law"><span class="av">法</span><div>
+    <div class="meta"><b>${esc(l.n)}</b>${tags}<span class="ch">${esc(l.d.replace(/-/g, '.'))} ${l.gone ? '廢止' : '版'}</span></div>
+    <strong>${lawNo(a.no)}</strong>${note ? `<p class="nb">${note}</p>` : ''}
+    ${rows.map(r => r.h).join('')}${rows.every(r => r.show) ? '' : '<button class="lawmore" data-act="lawfull">看全條</button>'}
+    ${a.e ? a.e.split('\n').map(e => `<p class="nb">施行：${esc(e)}</p>`).join('') : ''}</div></div>`;
+}
+function lawsHTML(b, i) {   // the line under a post, and its laws once opened
+  const list = lawsOf(b, i), open = S.lawOpen.get(keyOf(b, i)); if (!list.length) return '';
+  const n = open === 'all' ? list.length : LAW_FIRST;
+  return `<div class="laws"><button class="lawbar" data-act="laws" aria-expanded="${!!open}">法條 ${list.length}</button>${open ? list.slice(0, n).map(lawHTML).join('') + (list.length > n ? `<button class="lawmore" data-act="lawall">再看 ${list.length - n} 則</button>` : '') : ''}</div>`;
+}
+
 /* ================= import ================= */
 const LIMIT = { epub: 512, pdf: 80, txt: 40, md: 40 };
 async function importFiles(files) {
@@ -1778,6 +2055,12 @@ async function importFiles(files) {
       if (file.size > LIMIT[ext] * 1048576) throw new Error(`檔案超過 ${LIMIT[ext]} MB`);
       status('讀取中…'); await tick();
       const book = ext === 'epub' ? await parseEpub(file, status) : ext === 'pdf' ? await parsePdf(file, status) : await parseTxt(file);
+      if ((book.laws ? ownBooks() : S.codes).some(x => x.title === book.title)) throw new Error('書架上有同名的' + (book.laws ? '書' : '法典') + '，請先改檔名');
+      if (book.laws) {
+        const same = S.codes.find(x => x.title === book.title); if (same && same.sig === book.sig) { row.classList.add('ok'); status('書架上已經有這份法典，內容相同'); continue; }
+        status('儲存中…'); await putCode(book); okAny = true;
+        row.classList.add('ok'); status(`${same ? '已換成新版' : '完成'} · ${fmt(book.laws.length)} 部法 · ${fmt(codeSize(book))} 條`); continue;
+      }
       if (!book.posts.length) throw new Error(ext === 'pdf' ? '沒有讀到文字（可能是掃描版）' : '沒有讀到文字');
       book.sig = bookSig(book);
       const same = S.books.find(x => !x.sample && x.title === book.title);
@@ -1919,6 +2202,18 @@ document.addEventListener('click', async e => {
     case 'like': if (S.st.likes[k]) delete S.st.likes[k]; else S.st.likes[k] = Date.now(); t.classList.toggle('on', !!S.st.likes[k]); saveState(); break;
     case 'mark': if (S.st.marks[k]) delete S.st.marks[k]; else S.st.marks[k] = Date.now(); t.classList.toggle('on', !!S.st.marks[k]); toast(S.st.marks[k] ? '已收藏' : '已取消收藏'); saveState(); break;
     case 'note': noteSheet(b, i); break;
+    case 'laws': case 'lawall': {
+      if (act === 'lawall') S.lawOpen.set(k, 'all'); else if (S.lawOpen.has(k)) S.lawOpen.delete(k); else S.lawOpen.set(k, 'some');
+      t.closest('.laws').outerHTML = lawsHTML(b, i); break;
+    }
+    case 'lawfull': t.closest('.law').classList.add('full'); break;
+    case 'delcode': {
+      const c = S.codes.find(x => x.id === t.dataset.c); if (!c) break;
+      confirmSheet('移除這份法典？', `「${esc(c.title)}」會從${SYNC.user ? '所有登入同步的裝置' : '這個瀏覽器'}移除，貼文下面不再列出它的法條。書和筆記不受影響。`, '移除', async () => {
+        await removeCode(c); if (SYNC.user) SYNC.removed(c); render(false); toast('已移除');
+      });
+      break;
+    }
     case 'notesave': { const el = t.closest('.sheet'), v = el.querySelector('#notetx').value.trim(); if (v) S.st.notes[el._k] = { text: v, ts: Date.now() }; else delete S.st.notes[el._k]; saveState(); closeSheet(); toast(v ? '筆記已儲存' : '筆記已刪除'); refreshPost(el._k); break; }
     case 'notedel': { const el = t.closest('.sheet'); delete S.st.notes[el._k]; saveState(); closeSheet(); toast('筆記已刪除'); refreshPost(el._k); break; }
     case 'share': {
@@ -2005,7 +2300,7 @@ const SYNC = {
   meta: { stamps: {}, prev: {} },   // path → when it last changed here; path → the value at the last look
   remote: null,                     // the merged record as last pulled or pushed: entries for books not on this device stay in it
   backend: null,                    // { pull() → record | null, push(record) }
-  bookKey: b => b.sample ? null : b.title + '|' + b.posts.length + (b.sig ? '~' + b.sig : ''),
+  bookKey: b => b.sample ? null : b.title + '|' + (b.laws || b.posts).length + (b.sig ? '~' + b.sig : ''),
   seen(p, v, t) {   // an entry written with the time it really changed, not as a change made now
     if (!p.includes('/null')) { SYNC.meta.prev[p] = typeof v === 'object' ? { ...v } : v; SYNC.meta.stamps[p] = t || 1; }
   },
@@ -2188,7 +2483,7 @@ async function gzip(u8, on) { return new Uint8Array(await new Response(new Blob(
 async function packBook(b) {
   const imgs = [], head = {};
   for (const k in b) if (!k.startsWith('_')) head[k] = b[k];
-  head.posts = b.posts.map(p => p.im ? Object.assign({}, p, { im: p.im.map(m => { imgs.push(m.b); return Object.assign({}, m, { b: { n: m.b.size, t: m.b.type } }); }) }) : p);
+  if (b.posts) head.posts = b.posts.map(p => p.im ? Object.assign({}, p, { im: p.im.map(m => { imgs.push(m.b); return Object.assign({}, m, { b: { n: m.b.size, t: m.b.type } }); }) }) : p);
   const hz = await gzip(new TextEncoder().encode(JSON.stringify(head)), true), pics = await Promise.all(imgs.map(x => x.arrayBuffer()));
   const out = new Uint8Array(4 + hz.length + pics.reduce((a, x) => a + x.byteLength, 0));
   new DataView(out.buffer).setUint32(0, hz.length); out.set(hz, 4);
@@ -2198,6 +2493,7 @@ async function packBook(b) {
 async function unpackBook(u8) {
   const hl = new DataView(u8.buffer, u8.byteOffset).getUint32(0);
   const b = JSON.parse(new TextDecoder().decode(await gzip(u8.subarray(4, 4 + hl), false)));
+  if (Array.isArray(b.laws)) return cleanCode(b);   // a 法典, not a book
   let o = 4 + hl;
   for (const p of b.posts) if (p.im) for (const m of p.im) { const { n, t } = m.b; m.b = new Blob([u8.subarray(o, o + n)], { type: t }); o += n; }
   if (o !== u8.length) throw new Error('書的內容不完整');
@@ -2218,7 +2514,7 @@ Object.assign(SYNC, {
   },
   nextTask() {
     const cloud = SYNC.cloud, gone = SYNC.meta.gone || {}, local = new Map();
-    for (const b of S.books) if (!b.sample) local.set(b.title, b);
+    for (const b of [...S.books, ...S.codes]) if (!b.sample) local.set(b.title, b);
     for (const [id, m] of cloud) {
       if (SYNC.failed.has(id)) continue;
       const b = local.get(m.title), t = { id, title: m.title };
@@ -2274,12 +2570,13 @@ Object.assign(SYNC, {
   },
   async download(id, m, old) {
     const book = await SYNC.fetchBook(id, m); if (!book) return;
+    if (book.laws) { await putCode(book); render(false); toast(`已從雲端${old ? '更新' : '加入'}《${book.title}》`); return; }
     if (S.books.some(x => x.id === book.id)) book.id = newId();
     if (old) await replaceBook(old, book); else await addBook(book);   // no room: throws, and what is here stays
     if (S.tab === 'shelf') render(false);
     toast(`已從雲端${old ? '更新' : '加入'}《${book.title}》`);
   },
-  async dropHere(b) { await removeBook(b); if (S.tab === 'shelf') render(false); toast(`《${b.title}》已在其他裝置移除`); },
+  async dropHere(b) { await (b.laws ? removeCode(b) : removeBook(b)); if (S.tab === 'shelf') render(false); toast(`《${b.title}》已在其他裝置移除`); },
   async markGone(id, m, at) {
     await SYNC.fb.fs.setDoc(SYNC.fb.fs.doc(SYNC.fb.D, 'users', SYNC.user.uid, 'books', id), { title: m.title, key: m.key, gone: true, at });
     await SYNC.dropPieces(id, m);
@@ -2307,6 +2604,7 @@ Object.assign(SYNC, {
   if (st) S.st = Object.assign(S.st, st);
   if (sm && sm.stamps) SYNC.meta = sm;
   S.books = (books || []).filter(b => b && Array.isArray(b.posts));
+  S.codes = (books || []).filter(b => b && Array.isArray(b.laws)).map(cleanCode); indexLaws();
   if (!S.books.length && !S.st.sampleRemoved) { const s = sampleBook(); S.books.push(s); DB.put(s).catch(() => {}); }
   rebuild();
   SYNC.note();   // stamp what changed while sync was not running (or everything, the first time)
