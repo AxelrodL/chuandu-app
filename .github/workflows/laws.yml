@@ -24,7 +24,12 @@ jobs:
           elif [ "$days" -gt 21 ]; then echo "::error::The official site has not been reached for three weeks."; exit 1
           else echo "::notice::This machine does not get through to the official site; the next try is tomorrow."; fi
       - if: steps.age.outputs.open == 'yes' && (steps.age.outputs.days >= 7 || github.event_name == 'workflow_dispatch')
-        run: bash tools/law/update.sh law --laws-only
+        env:
+          DAYS: ${{ steps.age.outputs.days }}
+        run: |
+          code=0; bash tools/law/update.sh law --laws-only || code=$?
+          if [ "$code" -eq 3 ] && [ "$DAYS" -le 21 ]; then echo "::notice::The official site did not hand over its data; the next try is tomorrow."
+          elif [ "$code" -ne 0 ]; then echo "::error::The laws were not brought up to date (code $code)."; exit 1; fi
       - name: Publish what changed
         env:
           GH_TOKEN: ${{ github.token }}
