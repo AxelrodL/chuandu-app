@@ -1,15 +1,17 @@
 // 串讀 service worker: lets the installed app open offline.
 // The page itself is network-first (updates arrive whenever you're online);
 // CDN libraries and fonts are cache-first (they're pinned versions).  The laws (law/) are the page's own business: it stores them itself.
-const CACHE = 'chuandu-v2';
+const CACHE = 'chuandu-v3';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const CDN = ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'];
+const SDK = ['app', 'auth', 'firestore'].map(n => `https://www.gstatic.com/firebasejs/10.12.2/firebase-${n}.js`);   // sync; the version is FB_SDK's in index.html
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
     await c.addAll(SHELL);
     await Promise.all(CDN.map(u => fetch(u, { mode: 'no-cors' }).then(r => c.put(u, r)).catch(() => {})));
+    await Promise.all(SDK.map(u => c.add(u).catch(() => {})));   // modules: they must be fetched with CORS, or the page cannot run them
     await self.skipWaiting();
   })());
 });

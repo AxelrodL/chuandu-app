@@ -2391,6 +2391,7 @@ document.addEventListener('click', async e => {
     case 'restore': importBackup(); break;
     case 'lostcopy': { const v = S.st.lost[t.dataset.k]; if (v) try { await navigator.clipboard.writeText([v.note, v.t].filter(Boolean).join('\n\n')); toast('已複製'); } catch (err) { toast('瀏覽器不允許複製'); } break; }
     case 'lostdel': confirmSheet('刪除這筆紀錄？', '這則內容在新版的書裡已經找不到，刪除後無法復原。', '刪除', () => { delete S.st.lost[t.dataset.k]; saveState(); render(false); }); break;
+    case 'syncretry': SYNC.start(); break;
     case 'syncout': SYNC.out(); break;
     case 'delbook': {
       const bk = S.books.find(x => x.id === t.dataset.b); if (!bk) break;
@@ -2507,20 +2508,31 @@ const SYNC = {
 const FIREBASE = {   // project chuandu-sync (Firebase console → Project settings → Your apps)
   apiKey: 'AIzaSyAZqsUBOzshK60gpURrtm0PDIsC_jnGQqk', authDomain: 'chuandu-sync.firebaseapp.com',
   projectId: 'chuandu-sync', appId: '1:827256092869:web:0e3beb6218aef48eb7d8ac' };
-const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';   // sw.js keeps these files too: change the version in both
+const HOME = 'https://axelrodl.github.io/chuandu-app/';
 Object.assign(SYNC, {
   fb: null, user: null, state: FIREBASE ? 'loading' : 'off', at: 0, err: '',
   rs: {},       // the record as the cloud has it, by shard: one document per book, 'misc' for the rest
   sent: {},     // shard → the JSON last written or seen, so only changed books are written
   unsub: null, timer: 0,
   shard: p => { const bk = SYNC.bookOf(p); return bk ? 'b' + hash(bk).toString(36) : 'misc'; },
-  async start() {
-    if (!FIREBASE) return;
+  starting: false, tries: 0,
+  load: () => Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(FB_SDK + f))),
+  // Firebase's own files may not come (a moment without network, a blocker): one miss must not leave the app signed out until it is
+  // opened again, so it is tried again soon after, when the network or the reader comes back, and when they ask. quiet: say nothing meanwhile.
+  async start(quiet) {
+    if (SYNC.state === 'off' || SYNC.fb || SYNC.starting) return;
+    SYNC.starting = true; if (!quiet) { SYNC.state = 'loading'; SYNC.err = ''; SYNC.paint(); }
     try {
-      const [app, auth, fs] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(FB_SDK + f)));
+      const [app, auth, fs] = await SYNC.load();
       const a = app.initializeApp(FIREBASE);
       SYNC.fb = { auth, fs, A: auth.getAuth(a), D: fs.getFirestore(a) };
-    } catch (e) { SYNC.state = 'error'; SYNC.err = '連不上同步服務（離線？）'; SYNC.paint(); return; }
+    } catch (e) {
+      console.warn('sync', e); SYNC.state = 'error'; SYNC.paint();
+      const wait = [5e3, 30e3][SYNC.tries++]; if (wait) setTimeout(() => SYNC.start(true), wait);
+      return;
+    } finally { SYNC.starting = false; }
+    SYNC.state = 'loading'; SYNC.err = ''; SYNC.paint();
     SYNC.listen();
   },
   listen() {
@@ -2593,18 +2605,23 @@ Object.assign(SYNC, {
     if (SYNC.state === 'off') return '';
     const when = SYNC.at ? new Date(SYNC.at).toLocaleTimeString('zh-Hant', { hour: '2-digit', minute: '2-digit' }) : '';
     let body;
-    if (SYNC.state === 'loading') body = '<p class="hint">連線中…</p>';
+    const mode = SYNC.state === 'loading' ? 'loading' : !SYNC.fb ? 'cut' : SYNC.user ? 'in' : 'out';
+    if (mode === 'loading') body = '<p class="hint">連線中…</p>';
+    else if (mode === 'cut') body = (window.top && window.top !== window   // inside another site's page, which lets nothing through to Firebase
+      ? `<p class="hint">這個頁面連不到同步服務，沒辦法登入。請改從 <a href="${HOME}" target="_blank" rel="noopener">${HOME.replace('https://', '')}</a> 開串讀。</p>`
+      : '<p class="hint">連不上同步服務。請確認網路；有開擋廣告工具或 VPN 的話，先關掉再試。這台裝置上的書和筆記都還在。</p>') +
+      '<div class="row-end"><button class="pill solid" type="button" data-act="syncretry">重新連線</button></div>';
     else if (!SYNC.user) body = `<p class="hint">登入後，書和喜歡、收藏、筆記、複習、閱讀進度會在手機和電腦之間自動同步。書會上傳到這個 App 的雲端空間，只有你的帳號讀得到。</p>
       <input class="field" id="syemail" type="email" autocomplete="username" placeholder="Email">
       <input class="field" id="sypw" type="password" autocomplete="current-password" placeholder="密碼">
       <div class="row-end" style="margin-top:12px"><button class="pill" type="button" data-act="syncreset">忘記密碼</button><button class="pill solid" type="button" data-act="syncin">登入</button></div>`;
     else body = `<p class="hint">${esc(SYNC.user.email || '')} · ${SYNC.state === 'syncing' ? '同步中…' : SYNC.state === 'ok' ? `已同步${when ? '（' + when + '）' : ''}` : ''}${SYNC.bookMsg ? ' · ' + esc(SYNC.bookMsg) : ''}</p>
       <div class="row-end"><button class="pill" type="button" data-act="syncout">登出</button></div>`;
-    return `<section class="syncbox" data-mode="${SYNC.state === 'loading' ? 'loading' : SYNC.user ? 'in' : 'out'}"><div class="sec-h"><h2>同步<small>${SYNC.user ? '已登入' : '未登入'}</small></h2></div><div class="sybody">${body}<p class="hint err"${SYNC.err ? '' : ' hidden'}>${esc(SYNC.err)}</p></div></section>`;
+    return `<section class="syncbox" data-mode="${mode}"><div class="sec-h"><h2>同步<small>${SYNC.user ? '已登入' : '未登入'}</small></h2></div><div class="sybody">${body}<p class="hint err"${SYNC.err ? '' : ' hidden'}>${esc(SYNC.err)}</p></div></section>`;
   },
   paint() {
     const el = document.querySelector('#feed .syncbox'); if (!el) return;
-    if (el.dataset.mode === 'out' && !SYNC.user && SYNC.state !== 'loading') {   // still the sign-in form: keep what is typed in it
+    if (el.dataset.mode === 'out' && SYNC.fb && !SYNC.user && SYNC.state !== 'loading') {   // still the sign-in form: keep what is typed in it
       const e = el.querySelector('.err'); e.textContent = SYNC.err; e.hidden = !SYNC.err; return;
     }
     el.outerHTML = SYNC.html();
@@ -2746,7 +2763,7 @@ Object.assign(SYNC, {
   rebuild();
   SYNC.note();   // stamp what changed while sync was not running (or everything, the first time)
   render();
-  SYNC.start();
+  SYNC.start(); addEventListener('online', () => SYNC.start(true)); document.addEventListener('visibilitychange', () => { if (!document.hidden) SYNC.start(true); });
   LIB.refresh(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - LIB.asked > 12 * 3600e3) LIB.refresh(); }); addEventListener('online', LIB.refresh);
 })();
 // installed-app support (PWA): offline cache, and ask the browser not to evict imported books
