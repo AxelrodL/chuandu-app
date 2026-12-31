@@ -86,6 +86,12 @@ input,textarea{font:inherit;color:inherit}
 .text .gap{display:block;height:7px}
 .text .qt{margin:8px 0;padding:10px 14px;border:1px solid var(--line2);border-radius:12px;font-size:14.5px;line-height:1.68;color:var(--fg2)}
 .text .fn{margin:8px 0 2px;font-size:13px;line-height:1.6;color:var(--mute)}
+.text .ex,.text .nt{font-size:13px;line-height:1.6;color:var(--mute)}
+.text .ex{margin-bottom:4px}
+.text .nt{margin:8px 0 2px}
+.text .nt.long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;cursor:pointer}
+.text .nt.open{display:block}
+.text u{text-decoration-color:var(--mute);text-underline-offset:3px}
 .text sup{font-size:.72em;line-height:0;color:var(--mute);margin:0 1px;font-weight:500}
 .text .fn sup{margin-right:5px;font-size:.85em;vertical-align:baseline;color:var(--fg2)}
 .pill.essay{display:inline-block;margin:10px 8px 0 0;padding:6px 14px;font-size:13.5px}
@@ -211,6 +217,13 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .unit .tt .src{display:block}
 .unit .tt span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .group{border-bottom:1px solid var(--line);padding-bottom:8px}
+.part>summary,.toc summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}
+.part>summary::-webkit-details-marker,.toc summary::-webkit-details-marker{display:none}
+.part>summary::after,.toc summary::after{content:'';flex:none;width:7px;height:7px;margin:-4px 4px 0 2px;border:solid var(--mute);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.part[open]>summary::after,.toc details[open]>summary::after{margin-top:4px;transform:rotate(-135deg)}
+.part>summary{padding:13px 20px}
+.part>summary b{flex:1;min-width:0;font-size:15.5px;font-weight:600}
+.part>summary span{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .topics{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .topic{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line2);border-radius:999px;padding:3px 10px 3px 8px;font-size:13px;line-height:1.35;color:var(--fg2);background:var(--raise)}
 .topic::before{content:'';width:12px;height:12px;flex:none;background:currentColor;opacity:.75;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 3 7 21M17 3l-2 18M4 8.5h17M3 15.5h17'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 3 7 21M17 3l-2 18M4 8.5h17M3 15.5h17'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -234,7 +247,7 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .scrim{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;transition:opacity .16s}
 .scrim.open{opacity:1}
 .sheet{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,.45);overscroll-behavior:contain}
-.sheet-h{position:sticky;top:0;z-index:2;background:var(--panel);display:flex;align-items:flex-start;gap:12px;padding:22px 22px 10px}
+.sheet-h{position:sticky;top:0;z-index:2;background:var(--panel);display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px;padding:22px 22px 10px}
 .sheet-h h3{margin:0;flex:1;font-size:20px;line-height:1.35;font-weight:700}
 .sheet-b{padding:4px 22px 22px}
 .drop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:38px 16px;border:1.5px dashed var(--line2);border-radius:18px;background:var(--bg);cursor:pointer;text-align:center}
@@ -254,6 +267,12 @@ details.old summary{cursor:pointer;font-size:13.5px;color:var(--mute)}
 .toc button:hover{background:var(--raise)}
 .toc button span:last-child{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .toc button.cur{background:var(--raise)}
+.toc summary{padding:14px 12px;border-top:1px solid var(--line);font-size:15px;font-weight:600}
+.toc summary span:first-child{flex:1;min-width:0}
+.toc summary span:last-child{color:var(--mute);font-size:13px;font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
+.find{flex:0 0 100%}
+#artr:not(:empty){margin-top:8px;max-height:36vh;overflow:auto;background:var(--raise);border-radius:12px}
+#artr button:first-child{border-top:0}
 .sheet .meta-l{font-size:14px;color:var(--mute);margin:0 0 14px}
 .row-end{display:flex;justify-content:flex-end;gap:8px;margin:0 0 16px}
 input.field{display:block;width:100%;margin-top:10px;background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:11px 14px;font-size:16px;color:var(--fg);outline:0}
@@ -282,7 +301,7 @@ blockquote.q{margin:0 0 14px;padding:10px 14px;border-left:3px solid var(--line2
   .tab[aria-selected=true]::after{left:9px;right:9px}
   .col{border-radius:0;border-left:0;border-right:0;margin-bottom:60px}
   .post{padding:14px 16px 10px;column-gap:10px;grid-template-columns:40px minmax(0,1fr)}
-  .composer,.sec-h,.unit,.seqhead,.chips{padding-left:16px;padding-right:16px}
+  .composer,.sec-h,.unit,.part>summary,.seqhead,.chips{padding-left:16px;padding-right:16px}
   .scrim{align-items:flex-end;padding:0}
   .sheet{border-radius:22px 22px 0 0;max-height:90vh;border-bottom:0}
   .foot{margin-top:-40px}
@@ -401,10 +420,10 @@ let saveT = 0;
 function saveState() { clearTimeout(saveT); saveT = setTimeout(() => { DB.set('state', S.st); SYNC.kick(); }, 400); }
 
 /* ================= text → posts ================= */
-const TARGET = 150, SOFT = 290, LONG = 330, PIECE = 230;
+const TARGET = 150, SOFT = 290, LONG = 330, PIECE = 230, WHOLE = 400;
 function splitLong(t) {
   // what closes a sentence stays with it: a bracket, the end of a bold phrase, the marks of its notes
-  const sents = t.split(/(?<=[。！？!?；;…][」』”’"）)\uE001]*(?:〔註\d+〕\uE001?)*)(?![」』”’）)\uE001]|〔註\d)|(?<=[.!?]["”’)]?\s)/).filter(Boolean);
+  const sents = t.split(/(?<=[。！？!?；;…][」』”’"）)\uE001\uE004]*(?:〔註\d+〕\uE001?)*)(?![」』”’）)\uE001\uE004]|〔註\d)|(?<=[.!?]["”’)]?\s)/).filter(Boolean);
   const out = []; let cur = '';
   for (let s of sents) {
     while (s.length > PIECE * 1.8) { if (cur) { out.push(cur); cur = ''; } const c = s.lastIndexOf('，', PIECE - 1) + 1, n = c > PIECE / 3 ? c : PIECE; out.push(s.slice(0, n)); s = s.slice(n); }
@@ -422,10 +441,27 @@ function cutLong(t) {   // splitLong, and a quoted line cut in two stays quoted
     return y;
   });
 }
+// The titles of a statute's articles, whatever way the edition writes them: 第10條之1, 第3～5條, 第67、68條, 第31條之1～第31條之3,
+// 第5點, 一二八（…）, and of rulings: 釋字第748號, 113年憲判字第8號
+const ARTICLE = /^(?:第\d+(?:[條點]|[～、])|(?:釋字|\d+年憲判字)第\d+號|[○一二三四五六七八九十]+(?:之[一二三四五六七八九十]+)?(?=（))/;
+// what a statute book adds under an article (references, rulings, remarks) belongs to that article; and the
+// title over a part of a ruling stays with what follows it
+const NOTE = /^(?:[❉❖]|✠(?!解釋文|主文)|【編按)/, LABEL = /^\uE002?(?:[✠▣](?:解釋文|主文|解釋爭點|案由)|【(?:原條文|修正理由|修法說明|立法理由)】(?:（[\d.]+）)?)$/;
+const EXAMS = /^（\d{2,3}[^（）。，：]+）$/;   // under the title of an article: the exams that asked it （112律、110司三）
+const ASIDE = /^（\d{2,3}[^（）。，：]+）(?=\n)|(?:^|\n)(?:[❉❖]|✠(?!解釋文|主文)|【編按)[^\n]*/g;
+const ownText = p => (p.h ? p.h + '\n' : '') + p.x.replace(ASIDE, a => ' '.repeat(a.length));   // without these, every other character in its place
 function chunk(paras, breaks) {
   const posts = [], p2p = new Array(paras.length);
   let buf = [], len = 0, head = null;
   const flush = () => { if (buf.length || head) posts.push(head ? { h: head, x: buf.join('\n') } : { x: buf.join('\n') }); buf = []; len = 0; head = null; };
+  const next = () => { const l = LABEL.test(buf[buf.length - 1] || '') && buf.length > 1 ? buf.pop() : null; flush(); if (l) { buf.push(l); len = l.length; } };
+  // an article of a law is one post if it can be, or else is cut into even parts
+  let goal = TARGET, soft = SOFT, law = false;
+  const plan = i => {
+    goal = TARGET; soft = SOFT; law = ARTICLE.test(paras[i].x) && !/號/.test(paras[i].x.split('（')[0]); if (!law) return;
+    let n = 0; for (let k = i + 1; k < paras.length && !breaks.has(k); k++) { const { x, h, im, q, e } = paras[k]; if (h || im || q || e || x[0] === QT) break; if (!NOTE.test(x) && !EXAMS.test(x)) n += x.length; }
+    goal = n <= WHOLE ? Infinity : n / Math.round(n / 280); soft = Math.max(SOFT, goal * 1.3);
+  };
   let pic = -1;   // the post the last picture went into, while nothing else came after it
   paras.forEach((p, i) => {
     if (p.im) {
@@ -439,41 +475,51 @@ function chunk(paras, breaks) {
     pic = -1;
     if (p.q) { flush(); p2p[i] = posts.length; posts.push({ x: p.x, q: p.q }); return; }   // a question is always one post
     if (p.e) { const h = head; head = null; if (buf.length) flush(); p2p[i] = posts.length; posts.push(h ? { h, x: p.x, e: p.e } : { x: p.x, e: p.e }); return; }
-    if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; return; }
+    if (p.h && head && !buf.length && !breaks.has(i)) { head += '　' + p.x; p2p[i] = posts.length; plan(i); return; }
     // a chapter heading right before a section heading: one post with both, not a post with only a title
-    if (p.h && head && !buf.length && p.x.length <= 80) { head += '\n' + p.x; p2p[i] = posts.length; return; }
+    if (p.h && head && !buf.length && p.x.length <= 80) { head += '\n' + p.x; p2p[i] = posts.length; plan(i); return; }
+    if (!p.h && !breaks.has(i) && NOTE.test(p.x)) {
+      const last = posts[posts.length - 1];
+      if (buf.length || head) { buf.push(p.x); p2p[i] = posts.length; return; }
+      if (last && !last.q && !last.e && !last.im) { last.x += '\n' + p.x; p2p[i] = posts.length - 1; return; }
+    }
     if (breaks.has(i) || p.h) flush();
     p2p[i] = posts.length;
-    if (p.h && p.x.length <= 80) { head = p.x; return; }
+    if (p.h && p.x.length <= 80) { head = p.x; plan(i); return; }
     const t = p.x;
-    if (t.length > LONG) {
-      for (const piece of cutLong(t)) { if (len && len + piece.length > SOFT) flush(); buf.push(piece); len += piece.length; if (len >= TARGET) flush(); }
+    if (head && !buf.length && EXAMS.test(t)) { buf.push(t); return; }
+    if (law && t[0] === QT) { law = false; goal = TARGET; soft = SOFT; if (len > 80) { flush(); p2p[i] = posts.length; } }   // its old wording, the reasons for the change
+    if (t.length > LONG && goal < Infinity) {
+      for (const piece of cutLong(t)) { if (len && len + piece.length > SOFT) next(); buf.push(piece); len += piece.length; if (len >= TARGET) flush(); }
       return;
     }
-    if (len && len + t.length > SOFT) flush();
+    if (len && len + t.length > soft) next();
     buf.push(t); len += t.length;
-    if (len >= TARGET) flush();
+    if (len >= goal && !LABEL.test(t)) flush();
   });
   flush();
   return { posts, p2p };
 }
-// **key sentences** and > quoted lines of a TXT travel through chunk() as private characters; then they are
+// **key sentences**, <u>underlined words</u> and > quoted lines of a TXT travel through chunk() as private characters; then they are
 // taken out of the text and kept beside it as ranges, so search, quizzes and copying see plain text.
-const B0 = '\uE000', B1 = '\uE001', QT = '\uE002';
+const B0 = '\uE000', B1 = '\uE001', QT = '\uE002', U0 = '\uE003', U1 = '\uE004';
 function unmark(posts) {
-  let open = false;
+  let bold = false, under = false;   // a run that goes on in the next post
   for (const p of posts) {
-    if (!open && !/[\uE000-\uE002]/.test(p.x)) continue;
-    const b = [], q = []; let x = '', s = open ? 0 : -1, qs = -1;
+    if (!bold && !under && !/[\uE000-\uE004]/.test(p.x)) continue;
+    const b = [], u = [], q = []; let x = '', s = bold ? 0 : -1, us = under ? 0 : -1, qs = -1;
+    const end = (list, from) => { if (from >= 0 && x.length > from) list.push([from, x.length]); };
     for (const c of p.x) {
       if (c === B0) { if (s < 0) s = x.length; }
-      else if (c === B1) { if (s >= 0 && x.length > s) b.push([s, x.length]); s = -1; }
+      else if (c === B1) { end(b, s); s = -1; }
+      else if (c === U0) { if (us < 0) us = x.length; }
+      else if (c === U1) { end(u, us); us = -1; }
       else if (c === QT) { if (qs < 0) qs = x.length; }
       else { if (c === '\n' && qs >= 0) { q.push([qs, x.length]); qs = -1; } x += c; }
     }
-    open = s >= 0; if (open && x.length > s) b.push([s, x.length]);
+    bold = s >= 0; under = us >= 0; end(b, s); end(u, us);
     if (qs >= 0) q.push([qs, x.length]);
-    p.x = x; if (b.length || q.length) p.f = Object.assign({}, b.length && { b }, q.length && { q });
+    p.x = x; if (b.length || u.length || q.length) p.f = Object.assign({}, b.length && { b }, u.length && { u }, q.length && { q });
   }
 }
 const NUM_RE = /^\s*(?:[0-9０-９]{1,4}|[一二三四五六七八九十百]{1,4}|第\s*[0-9０-９一二三四五六七八九十百]+\s*[冊册卷部本])\s*[·・．.\-—、:：\s](?![0-9０-９])/;   // not 1-1 公司社會責任 (a section number)
@@ -751,7 +797,8 @@ async function parseTxt(file) {
   const push = raw => {
     let x = norm(raw); if (!x) return;
     const md = x.match(/^(#{1,4})\s+(.+)$/);   // Markdown-style headings: # chapter, ## section
-    x = x.replace(/\*\*([^*\n]+?)([。．，、；！？…」』）]*)\*\*/g, md ? '$1$2' : B0 + '$1' + B1 + '$2');   // closing marks stay outside: a post never starts with one
+    x = x.replace(/\*\*([^*\n]+?)([。．，、；！？…」』）]*)\*\*/g, md ? '$1$2' : B0 + '$1' + B1 + '$2')   // closing marks stay outside: a post never starts with one
+      .replace(/<u>([^\n]*?)<\/u>/g, md ? '$1' : U0 + '$1' + U1);
     if (!md && /^>\s/m.test(x)) { paras.push({ x: x.split('\n').map(l => l.replace(/^>\s+/, QT)).join('\n'), h: false }); return; }
     if (md) { x = x.slice(md[1].length).trim(); toc.push({ t: x, d: md[1].length - 1, pi: paras.length }); paras.push({ x, h: true }); return; }
     const h = !mdMode && x.length <= 40 && HEAD_RE.test(x) && !/[。，！？；,!?;]/.test(x.slice(0, -1)) && !/[。，；,;]$/.test(x);
@@ -873,6 +920,13 @@ function chapterOf(b, u, i) {
   const T = b.toc; let lo = 0, hi = T.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (T[m].p <= i) { k = m; lo = m + 1; } else hi = m - 1; }
   for (; k >= 0; k--) { const e = T[k]; if (e.p < u.s) return ''; if (e.d > b.ud && !(b.collection === false && e.t === b.title)) return chapterName(T, k, u, b.ud); }
+  return '';
+}
+// over a post: its chapter, or the one above when the post says that title itself
+function chapterAbove(b, u, i) {
+  const ch = chapterOf(b, u, i), h = b.posts[i].h; if (!h || !h.split('\n').includes(ch)) return ch;
+  const T = b.toc; let k = T.length - 1; while (k >= 0 && !(T[k].p <= i && T[k].t === ch)) k--;
+  for (let j = k - 1; j >= 0 && T[j].p >= u.s; j--) if (T[j].d < T[k].d) return T[j].d > b.ud ? T[j].t : '';
   return '';
 }
 const keyOf = (b, i) => b.id + ':' + i;
@@ -1015,9 +1069,10 @@ function tpSegs(t, fromToc) {
   return out;
 }
 const tpText = p => tpKey((p.h ? p.h + '\n' : '') + p.x + (p.q ? '\n' + p.q.exp.map(e => e.t).join('\n') : ''));
+const isCode = b => b._code ??= b.toc.filter(e => ARTICLE.test(e.t)).length * 2 > b.toc.length;   // a book of statutes: most of its titles are articles
 function topicIndex() {
   if (S.topics) return S.topics;
-  const books = ownBooks().length ? ownBooks() : S.books;
+  const all = ownBooks().length ? ownBooks() : S.books, books = all.filter(b => !isCode(b));
   const names = new Map(), tocCount = new Map();   // key → {name → count}
   const fromToc = new Set();
   const add = (s, w) => { const k = tpKey(s); let n = names.get(k); if (!n) names.set(k, n = new Map()); n.set(s, (n.get(s) || 0) + w); if (w > 1) fromToc.add(k); };
@@ -1070,6 +1125,13 @@ function topicIndex() {
     const spec = h.filter(t => !h.some(o => o !== t && o.k.length > t.k.length && o.k.includes(t.k)));   // 國際審判管轄權 over 管轄權
     spec.sort((x, y) => (y === sec) - (x === sec) || x.posts.length - y.posts.length || y.k.length - x.k.length);
     return spec.slice(0, 2);
+  });
+  // a book of statutes names no issues of its own: an article stands under those its title speaks of
+  for (const b of all) if (isCode(b)) b._tp = b.posts.map((p, i) => {
+    const t = tpKey((p.h || '').split('\n').pop()), hit = []; if (!ARTICLE.test(t)) return hit;
+    for (let j = 0; j < t.length - 1; j++) for (const x of first2.get(t.charCodeAt(j) * 65536 + t.charCodeAt(j + 1)) || []) if (keep.has(x) && t.startsWith(x.k, j) && !hit.includes(x)) hit.push(x);
+    const own = hit.filter(x => !hit.some(o => o !== x && o.k.includes(x.k))).slice(0, 2); for (const x of own) x.posts.push([b, i]);
+    return own;
   });
   return (S.topics = { list, byKey: new Map(list.map(t => [t.k, t])) });
 }
@@ -1135,22 +1197,27 @@ function hl(s, q) {
   const qe = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return e.replace(new RegExp(qe, 'gi'), m => `<mark>${m}</mark>`);
 }
-// a post's text with its bold parts, quote cards and notes
+// a post's text with its bold and underlined parts, quote cards and notes
 function richHTML(p, q) {
-  const x = p.x, B = (p.f && p.f.b) || [], Q = (p.f && p.f.q) || [], out = []; let at = 0, prev = 0;
+  const x = p.x, f = p.f || {}, B = f.b || [], U = f.u || [], Q = f.q || [], out = []; let at = 0, prev = 0;
+  const inside = (list, i) => list.some(([a, z]) => a <= i && i < z);
   for (const line of x.split('\n')) {
     const s = at, e = at + line.length; at = e + 1;
-    let h = '', k = s;
-    for (const [a, z] of B) { const f = Math.max(a, s), t = Math.min(z, e); if (f >= t) continue; h += hl(x.slice(k, f), q) + `<b>${hl(x.slice(f, t), q)}</b>`; k = t; }
-    h += hl(x.slice(k, e), q);
-    const kind = Q.some(([a, z]) => a <= s && e <= z) ? 'qt' : /^〔註[0-9]+〕/.test(line) ? 'fn' : '';
+    const cuts = [s, ...B.concat(U).flat().filter(i => i > s && i < e).sort((a, z) => a - z), e]; let h = '';
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      let t = hl(x.slice(cuts[k], cuts[k + 1]), q); if (!t) continue;
+      if (inside(U, cuts[k])) t = `<u>${t}</u>`;
+      h += inside(B, cuts[k]) ? `<b>${t}</b>` : t;
+    }
+    h = h.replace(/<\/b><b>/g, '');
+    const kind = Q.some(([a, z]) => a <= s && e <= z) ? 'qt' : /^〔註[0-9]+〕/.test(line) ? 'fn' : NOTE.test(line) ? 'nt' : !s && p.h && EXAMS.test(line) ? 'ex' : '';
     h = h.replace(/〔註([0-9]+)〕/g, '<sup>註$1</sup>');
     const last = out[out.length - 1];
     // paragraphs stand a little apart; short lines (a verse, a list) stay together
-    if (last && last.kind === kind) last.h += (Math.max(prev, line.length) > 24 ? '<i class="gap"></i>' : '\n') + h; else out.push({ kind, h });
+    if (last && last.kind === kind) { last.h += (kind !== 'nt' && Math.max(prev, line.length) > 24 ? '<i class="gap"></i>' : '\n') + h; last.n += line.length; } else out.push({ kind, h, n: line.length });
     prev = line.length;
   }
-  return out.map(g => g.kind ? `<div class="${g.kind}">${g.h}</div>` : `<div>${g.h}</div>`).join('');
+  return out.map(g => g.kind === 'nt' && g.n > 90 ? `<div class="nt long" data-act="nt">${g.h}</div>` : g.kind ? `<div class="${g.kind}">${g.h}</div>` : `<div>${g.h}</div>`).join('');
 }
 const nameHTML = (b, u) => b.collection
   ? `<b class="bk">${esc(b.title)}</b><span class="chev">›</span><b>${esc(u.t)}</b>`
@@ -1168,7 +1235,7 @@ function essayHTML(note, rec, ask) {
 function postHTML(b, i, o = {}) {
   const p = b.posts[i]; if (!p) return '';
   if (p.q) return qPostHTML(b, i, o);
-  const u = unitOf(b, i), k = keyOf(b, i), ch = chapterOf(b, u, i);
+  const u = unitOf(b, i), k = keyOf(b, i), ch = chapterAbove(b, u, i);
   const liked = !!S.st.likes[k], marked = !!S.st.marks[k], note = S.st.notes[k];
   const name = nameHTML(b, u);
   const idx = o.seq && !o.reply ? `<span class="idx">#${i - u.s + 1}</span>` : '';
@@ -1223,10 +1290,13 @@ function render(scrollTop = true) {
 
 /* ---- 為你推薦 ---- */
 function feedPool() { const own = S.units.filter(u => !u.book.sample); return (own.length ? own : S.units).filter(u => u.e > u.s); }
+const asked = p => !!p.h && EXAMS.test(p.x.split('\n', 1)[0]);   // an article an exam has asked
 function pickOne() {
   const pool = feedPool(); if (!pool.length) return null;
   const likedBy = {}; for (const k in S.st.likes) { const r = parseKey(k); if (r) { const u = unitOf(r.b, r.i); likedBy[u.key] = (likedBy[u.key] || 0) + 1; } }
-  const w = pool.map(u => Math.sqrt(u.e - u.s) * (1 + Math.min(3, (likedBy[u.key] || 0) * 0.5)));
+  // a book has a share by its length, and its volumes divide it: 170 laws in one book do not crowd out the others
+  const size = new Map(); for (const u of pool) { const z = size.get(u.book) || [0, 0], n = u.e - u.s; size.set(u.book, [z[0] + n, z[1] + Math.sqrt(n)]); }
+  const w = pool.map(u => { const [n, r] = size.get(u.book); return Math.sqrt(n) / r * Math.sqrt(u.e - u.s) * (1 + Math.min(3, (likedBy[u.key] || 0) * 0.5)); });
   const total = w.reduce((a, x) => a + x, 0);
   for (let tries = 0; tries < 12; tries++) {
     let r = Math.random() * total, k = 0; while (k < w.length - 1 && r > w[k]) { r -= w[k]; k++; }
@@ -1235,8 +1305,10 @@ function pickOne() {
     const p = u.book.posts[i]; if (!p) continue;
     const key = keyOf(u.book, i);
     if (S.seen.has(key) && tries < 11) continue;
-    if ((p.x.length < 45 || /版權|版权|ISBN|copyright/i.test(p.x)) && tries < 10) continue;
-    S.seen.add(key); return { b: u.book, i };
+    if ((p.x.length < 45 || /版權|版权|ISBN|copyright/i.test(p.x) || /^(?:[^\n]*\n)?①民國\d/.test(p.x)) && tries < 10) continue;   // nor the history of a law
+    const b = u.book; b._asked ??= b.posts.some(asked);
+    if (b._asked && !asked(p) && tries < 8 && Math.random() < .6) continue;
+    S.seen.add(key); return { b, i };
   }
   return null;
 }
@@ -1269,7 +1341,7 @@ function openSeq(u, at) {
 function seqHeadHTML(u, i) {
   const n = u.e - u.s, pos = Math.min(n, Math.max(1, i - u.s + 1)), pct = Math.round(pos / n * 100);
   return `<div class="seqhead" style="--c:${u.color}"><button class="av" data-act="unit" data-u="${esc(u.key)}">${esc(u.badge)}</button>
-    <div class="tt"><b>${esc(u.t)}</b><span id="seqpos">第 ${fmt(pos)} / ${fmt(n)} 條 · ${pct}%</span><div class="bar"><i id="seqbar" style="width:${pct}%"></i></div></div>
+    <div class="tt"><b>${esc(u.t)}</b><span id="seqpos">第 ${fmt(pos)} / ${fmt(n)} 則 · ${pct}%</span><div class="bar"><i id="seqbar" style="width:${pct}%"></i></div></div>
     <button class="pill" data-act="unit" data-u="${esc(u.key)}">目錄</button></div>`;
 }
 function renderSeq() {
@@ -1311,7 +1383,7 @@ function trackSeq() {
     S.st.progress[u.key] = i; S.st.lastUnit = u.key; saveState();
     const n = u.e - u.s, pos = i - u.s + 1, pct = Math.round(pos / n * 100);
     const sp = $('#seqpos'), sb = $('#seqbar');
-    if (sp) sp.textContent = `第 ${fmt(pos)} / ${fmt(n)} 條 · ${pct}%`; if (sb) sb.style.width = pct + '%';
+    if (sp) sp.textContent = `第 ${fmt(pos)} / ${fmt(n)} 則 · ${pct}%`; if (sb) sb.style.width = pct + '%';
   }
 }
 
@@ -1340,7 +1412,18 @@ function renderSaved() {
 function unitRow(u) {
   const n = u.e - u.s, p = S.st.progress[u.key], pct = p == null ? 0 : Math.round((p - u.s + 1) / n * 100);
   return `<button class="unit" data-act="unit" data-u="${esc(u.key)}" style="--c:${u.color}"><span class="av">${esc(u.badge)}</span>
-    <span class="tt"><b>${esc(u.t)}</b><span>${fmt(n)} 條書摘${p == null ? '' : ` · 已讀 ${pct}%`}</span><div class="bar"><i style="width:${pct}%"></i></div></span></button>`;
+    <span class="tt"><b>${esc(u.t)}</b><span>${fmt(n)} 則書摘${p == null ? '' : ` · 已讀 ${pct}%`}</span><div class="bar"><i style="width:${pct}%"></i></div></span></button>`;
+}
+// a book of many volumes (a book of statutes) is folded by the headings above them; the one you are reading is open
+function volumesHTML(b) {
+  const heads = b._units.length > 40 ? b.toc.filter(e => e.d < b.ud) : [], parts = [];
+  for (const u of b._units) {
+    const h = heads.filter(e => e.p <= u.s).pop(), last = parts[parts.length - 1];
+    if (last && last.h === h) last.units.push(u); else parts.push({ h, units: [u] });
+  }
+  if (parts.length < 2) return b._units.map(unitRow).join('');
+  const now = S.unitByKey.get(S.st.lastUnit);
+  return parts.map(p => `<details class="part"${p.units.includes(now) ? ' open' : ''}><summary><b>${esc(p.h ? p.h.t : '其他')}</b><span>${p.units.length} 冊</span></summary>${p.units.map(unitRow).join('')}</details>`).join('');
 }
 const codesHTML = () => S.codes.length || LIB.v ? `<section class="group"><div class="sec-h"><h2>法典<small>貼文提到的法條和釋字，會列在那則貼文下面</small></h2></div>
     ${LIB.v ? `<div class="unit"><span class="av" style="--c:#5b6470">法</span><span class="tt"><b>官方法條和釋字</b><span>App 內建，自動更新 · ${codeSize(LIB)}</span><span class="src">全國法規資料庫 ${esc(LIB.v)}、憲法法庭網站</span><span class="src" id="libst">${LIB.status()}</span></span></div>` : ''}
@@ -1351,16 +1434,27 @@ function renderShelf() {
   if (!S.books.length && !S.codes.length) { feed.innerHTML = SYNC.html() + backupHTML() + emptyHTML(); return; }
   const books = [...S.books].sort((a, b) => (a.sample - b.sample) || (b.added - a.added));
   feed.innerHTML = SYNC.html() + backupHTML() + books.map(b => `<section class="group">
-    <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 條書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
+    <div class="sec-h"><h2>${esc(b.title)}<small>${b.author ? esc(b.author) + ' · ' : ''}${b.collection ? `${b._units.length} 冊 · ` : ''}${fmt(b.posts.length)} 則書摘${b.sample ? ' · 內建範例，可移除' : ''}</small></h2>
     <button class="pill" data-act="delbook" data-b="${esc(b.id)}">移除</button></div>
-    ${b._units.map(unitRow).join('')}</section>`).join('') + codesHTML() +
+    ${volumesHTML(b)}</section>`).join('') + codesHTML() +
     `<div class="end"><button class="pill solid" data-act="import">匯入更多書</button></div>`;
 }
 
 /* ---- 搜尋 ---- */
+// 民184, 刑訴 101-1, 民法第一百八十四條, 釋字748: the article itself, out of the books of statutes
+function articlesAsked(q) {
+  const m = q.match(new RegExp(`^(.*?[\\u4e00-\\u9fff])\\s*[第§]?\\s*(${LN})\\s*條?\\s*(?:[-.之]\\s*(${LN}))?\\s*[條號]?$`)); if (!m) return [];
+  const name = m[1], by = S.laws ? S.laws.by : new Map(), law = n => by.get(n) || null, asked = law(name) || law(name + '法') || law(ONE[name] || ''), no = numOf(m[2]) + (m[3] ? '-' + numOf(m[3]) : ''), out = [];
+  for (const b of S.books) if (isCode(b)) for (const u of b._units) {
+    const t = u.t.replace(/^\d+\s*/, ''), of = t.split(/[\s　]/)[0];
+    if (/^釋字?$/.test(name) ? !b.toc.some(e => e.p === u.s && /^釋字第/.test(e.t)) : ![t, of].some(x => x === name || x === name + '法') && !(asked && [t, of].some(x => law(x) === asked))) continue;
+    for (const e of findArticles(u, no)) if (m[3] || articleNos(e.t)[0] % 1000 === 0) out.push({ b, i: e.p });
+  }
+  return out;
+}
 function renderSearch() {
-  const q = S.q.trim(), ql = q.toLowerCase(); const hits = [];
-  if (q) for (const b of S.books) { for (let i = 0; i < b.posts.length && hits.length < 300; i++) { const p = b.posts[i]; if ((p.x + (p.h || '')).toLowerCase().includes(ql)) hits.push({ b, i }); } }
+  const q = S.q.trim(), ql = q.toLowerCase(), hits = articlesAsked(q), first = new Set(hits.map(h => keyOf(h.b, h.i)));
+  if (q) for (const b of S.books) { for (let i = 0; i < b.posts.length && hits.length < 300; i++) { const p = b.posts[i]; if ((p.x + (p.h || '')).toLowerCase().includes(ql) && !first.has(keyOf(b, i))) hits.push({ b, i }); } }
   feed.innerHTML = `<div class="sec-h"><h2>搜尋「${esc(q)}」<small>${hits.length >= 300 ? '前 300' : hits.length} 筆</small></h2><button class="pill" data-act="clearq">清除</button></div>` +
     (hits.length ? '' : `<div class="empty">找不到相符的書摘。</div>`);
   let n = 0;
@@ -1457,7 +1551,7 @@ function essayPick() {
 function relatedPosts(b, i, most = 6, chars = 3200) {
   const tri = p => { const x = plain(fullText(p)), g = new Set(); for (let k = 0; k + 3 <= x.length; k++) { const t = x.substr(k, 3); if (!/[甲乙丙丁戊己庚伊某0-9A-Za-z]/.test(t)) g.add(t); } return g; };   // not the parties of the case
   const want = tri(b.posts[i]), df = new Map(), all = [], u = unitOf(b, i);
-  for (const bk of S.books) if (!bk.sample) bk.posts.forEach((p, j) => {
+  for (const bk of S.books) if (!bk.sample && !isCode(bk)) bk.posts.forEach((p, j) => {
     if (kindOf(p) || p.x.length < 40) return;
     const hit = []; for (const g of tri(p)) if (want.has(g)) { hit.push(g); df.set(g, (df.get(g) || 0) + 1); }
     if (hit.length) all.push({ b: bk, i: j, hit, near: bk === b ? (j >= u.s && j < u.e ? 2 : 1.2) : 1 });   // the book puts its questions in the chapter they are about
@@ -1498,6 +1592,7 @@ ${rel.length ? rel.map((x, n) => `${n + 1}.《${x.b.title}》${[unitOf(x.b, x.i)
 // 判力 (always after 既) or 有認為應從 (always the same template) are dropped.
 const STOP = new Set('的了是在和與与及或之其而也以為为於于則则者所即此但等這这那個个又就都並并被將将對对從从把讓让若因故乃亦且乎矣焉哉兮曰云'.split(''));
 const INNER_STOP = /[的了是甲乙丙丁戊]|如何/;
+const POINTER = /[第前各][一二三四五六七八九十百]*[條項款目]|[項款目條][之規]|^[項款目]|第[一二三四五六七八九十百]+(?![審人一二三四五六七八九十百])|規定|各款|[一二三四五六七八九十百年月][年月日]/;   // 前項規定, 第二項, 下列各款, 三年: nothing to ask for
 const EDGE_STOP = /^[條依應得有可甲乙丙丁戊]|[第條應內依予中認得甲乙丙丁戊]$/;   // 條之規定、得提起、民事訴訟法第、法院依、起訴請求乙
 const ALNUM = /[A-Za-z0-9]/;
 const HAN = /[㐀-鿿豈-﫿]+/g;
@@ -1517,7 +1612,7 @@ function termTable(b, u) {
   for (let f = scope.s; f < scope.e; f += step) {
     const p = b.posts[Math.floor(f)]; if (!p) continue; docs++;
     const seen = new Set();
-    grams(fullText(p), (g, l, r) => {
+    grams(ownText(p), (g, l, r) => {
       let e = st.get(g); if (!e) st.set(g, e = { df: 0, l: '', r: '' });
       if (!seen.has(g)) { seen.add(g); e.df++; }
       if (e.l.length < 6 && !e.l.includes(l)) e.l += l;
@@ -1539,7 +1634,7 @@ function termTable(b, u) {
     if (e.df < minDf || e.df > maxDf || e.l.length < minAV || e.r.length < minAV || dom.has(g)) continue;
     if (/^[一二三四五六七八九十第]+$/.test(e.l)) continue;   // 審法院: only ever after 一/二/三
     const m = g.replace(/標的|目的/g, '物');   // 的 in these is part of the word (訴訟標的)
-    if (STOP.has(m[0]) || STOP.has(m[m.length - 1]) || INNER_STOP.test(m) || EDGE_STOP.test(m)) continue;
+    if (STOP.has(m[0]) || STOP.has(m[m.length - 1]) || INNER_STOP.test(m) || EDGE_STOP.test(m) || POINTER.test(m)) continue;
     good.set(g, e.df); (byLen[g.length] ||= []).push(g);
   }
   for (const L in byLen) byLen[L].sort((x, y) => good.get(y) - good.get(x));
@@ -1558,7 +1653,7 @@ function numQuiz(full) {
 }
 function makeQuiz(b, i) {
   const p = b.posts[i]; if (!p || p.q || p.e || p.im) return null;
-  const full = fullText(p); if (full.length < 30) return null;
+  const full = ownText(p); if (full.length < 30) return null;
   if (Math.random() < 0.3) { const q = numQuiz(full); if (q) return q; }
   const T = termTable(b, unitOf(b, i)), c = new Map();
   grams(full, g => { if (T.good.has(g)) c.set(g, T.good.get(g)); });
@@ -1754,21 +1849,55 @@ function openSheet(html) {
   return scrim.firstElementChild;
 }
 function closeSheet(now) { if (!scrim) return; const s = scrim; scrim = null; document.body.style.overflow = ''; if (now) s.remove(); else { s.classList.remove('open'); setTimeout(() => s.remove(), 160); } }
-const sheetHead = t => `<div class="sheet-h"><h3>${t}</h3><button class="iconbtn ic" data-act="close" aria-label="關閉">${I.x}</button></div>`;
+const sheetHead = (t, more = '') => `<div class="sheet-h"><h3>${t}</h3><button class="iconbtn ic" data-act="close" aria-label="關閉">${I.x}</button>${more}</div>`;
 
+// the articles a title stands for, as [first, last], 10之1 being 10001
+function articleNos(t) {
+  if (!ARTICLE.test(t)) return null;
+  t = t.replace(/（.*$/, '').replace(/^\d+年/, '').replace(/[○一二三四五六七八九十]+/g, numOf);
+  const n = [...t.matchAll(/(\d+)[條點]?(?:之(\d+))?/g)].map(m => m[1] * 1000 + (+m[2] || 0));
+  return [Math.min(...n), Math.max(...n)];
+}
+const inUnit = u => u.book.toc.filter(e => e.p >= u.s && e.p < u.e && e.d > u.book.ud);
+function findArticles(u, q) {
+  const m = q.match(/(\d+)(?:\s*條?\s*[-.之]\s*(\d+))?/); if (!m) return [];
+  const n = +m[1], at = n * 1000 + (+m[2] || 0);
+  return inUnit(u).filter(e => { const r = articleNos(e.t); return r && (m[2] ? r[0] <= at && at <= r[1] : Math.floor(r[0] / 1000) <= n && n <= Math.floor(r[1] / 1000)); }).slice(0, 6);
+}
+const jumpHTML = (u, e, more = '') => `<button data-act="jump" data-u="${esc(u.key)}" data-at="${e.p}"${more}</span></button>`;
+// the field that finds an article by its number: part of the head of the sheet, so it stays in sight while the list scrolls
+const findHTML = u => { const t = inUnit(u).map(e => e.t).filter(articleNos); return t.length < 20 ? '' : `<div class="find"><input class="field" id="artq" inputmode="decimal" autocomplete="off" placeholder="${/號/.test(t[0].split('（')[0]) ? '輸入號數，例如 748' : '輸入條號，例如 184'}"><div class="toc" id="artr"></div></div>`; };
+function tocHTML(u, at) {
+  const list = inUnit(u), base = Math.min(...list.map(e => e.d), 9); let cur = -1;
+  if (!list.length) return `<div class="toc"><p class="small">這本書沒有目錄。可以從頭開始，或從上次的位置繼續。</p><button data-act="jump" data-u="${esc(u.key)}" data-at="${u.s}"><span>從頭開始</span><span>第 1 則</span></button></div>`;
+  list.forEach((e, k) => { if (e.p <= at) cur = k; });
+  const nos = list.map(e => articleNos(e.t));
+  // where a post stands in the volume says nothing beside the number of an article
+  const row = (e, k, pad) => jumpHTML(u, e, ` class="${k === cur ? 'cur' : ''}"><span style="padding-left:${pad * 16}px">${esc(e.t)}</span><span>${nos[k] ? '' : `第 ${fmt(e.p - u.s + 1)} 則`}`);
+  if (list.length <= 150 || !list.some(e => e.d > base)) return `<div class="toc">${list.map((e, k) => row(e, k, e.d - base)).join('')}</div>`;
+  const parts = [];   // 第一編, 第一章 and 第一節 in a row are one part
+  list.forEach((e, k) => {
+    let p = parts[parts.length - 1];
+    if (!p || (e.d === base && p.rows.length)) parts.push(p = { t: [], rows: [] });
+    if (e.d === base) p.t.push(e.t); else p.rows.push(k);
+  });
+  const no = n => Math.floor(n / 1000) + (n % 1000 ? '之' + n % 1000 : '');
+  return `<div class="toc">${parts.map(p => {
+    const r = p.rows.map(k => nos[k]).filter(Boolean), a = r.length && Math.min(...r.map(x => x[0])), z = r.length && Math.max(...r.map(x => x[1]));
+    return `<details${p.rows.includes(cur) ? ' open' : ''}><summary><span>${p.t.map(esc).join('<br>') || '卷首'}</span><span>${!r.length ? '' : a === z ? no(a) : `${no(a)}～${no(z)}`}</span></summary>${p.rows.map(k => row(list[k], k, list[k].d - base - 1)).join('')}</details>`;
+  }).join('')}</div>`;
+}
 function unitSheet(u) {
   const b = u.book, n = u.e - u.s, p = S.st.progress[u.key];
   const at = p == null || p < u.s || p >= u.e ? u.s : p;
-  const entries = b.toc.filter(e => e.p >= u.s && e.p < u.e && e.d > b.ud);
-  const base = Math.min(...entries.map(e => e.d), 9);
-  const shown = entries.slice(0, 600);
-  const cur = (() => { let c = -1; shown.forEach((e, k) => { if (e.p <= at) c = k; }); return c; })();
-  const el = openSheet(sheetHead(esc(u.t)) + `<div class="sheet-b">
-    <p class="meta-l">${esc(b.title)} · 共 ${fmt(n)} 條書摘</p>
-    <div class="row-end"><button class="pill solid" data-act="unitread" data-u="${esc(u.key)}" data-at="${at}">從第 ${fmt(at - u.s + 1)} 條開始閱讀</button></div>
-    <div class="toc">${shown.length ? shown.map((e, k) => `<button data-act="jump" data-u="${esc(u.key)}" data-at="${e.p}" class="${k === cur ? 'cur' : ''}"><span style="padding-left:${(e.d - base) * 16}px">${esc(e.t)}</span><span>第 ${fmt(e.p - u.s + 1)} 條</span></button>`).join('')
-      : `<p class="small">這本書沒有目錄。可以從頭開始，或從上次的位置繼續。</p><button data-act="jump" data-u="${esc(u.key)}" data-at="${u.s}"><span>從頭開始</span><span>第 1 條</span></button>`}</div></div>`);
+  const el = openSheet(sheetHead(esc(u.t), findHTML(u)) + `<div class="sheet-b">
+    <p class="meta-l">${esc(b.title)} · 共 ${fmt(n)} 則書摘</p>
+    <div class="row-end"><button class="pill solid" data-act="unitread" data-u="${esc(u.key)}" data-at="${at}">從第 ${fmt(at - u.s + 1)} 則開始閱讀</button></div>
+    ${tocHTML(u, at)}</div>`);
   const c = el.querySelector('.toc .cur'); if (c) c.scrollIntoView({ block: 'center' });
+  const q = el.querySelector('#artq'), r = el.querySelector('#artr'); if (!q) return;
+  q.addEventListener('input', () => { r.innerHTML = findArticles(u, q.value).map(e => jumpHTML(u, e, `><span>${esc(e.t)}</span><span>`)).join(''); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter' && r.firstElementChild) r.firstElementChild.click(); });
 }
 function threadSheet(b, i) {
   const u = unitOf(b, i);
@@ -1851,7 +1980,7 @@ function indexLaws() {   // every name a law goes by → the law; a law that is 
   for (const l of laws) for (const n of l.was || []) if (!by.has(n)) { by.set(n, l); was.add(n); }
   for (const n of [...S.codes.flatMap(c => c.other), ...LIB.other]) if (!by.has(n)) other.add(n);
   S.laws = { by, other, was, at: new Map(), max: 0 }; for (const n of [...by.keys(), ...other]) S.laws.max = Math.max(S.laws.max, n.length);
-  for (const b of S.books) b._law = null;
+  for (const b of S.books) b._law = b._in = null;
 }
 async function putCode(code) {   // new, or in place of the one with that title: one record, stored whole or not at all
   try { await DB.put(stored(code)); } catch (e) { console.warn(e); throw noRoom(e); }
@@ -1945,7 +2074,7 @@ function numOf(s) {
   for (const c of s) { const k = CNUM.indexOf(c); if (k >= 0) u = k; else { n += (u || 1) * { 十: 10, 百: 100, 千: 1000 }[c]; u = 0; } }
   return n + u;
 }
-const LN = '(?:[0-9０-９]+|[〇零一二三四五六七八九十百千]+)', LSUB = `(?:\\s*條?\\s*之\\s*${LN}(?![0-9部般切些行併定致律樣人項款目]))?`;
+const LN = '(?:[0-9０-９]+|[〇○零一二三四五六七八九十百千]+)', LSUB = `(?:\\s*條?\\s*之\\s*${LN}(?![0-9部般切些行併定致律樣人項款目]))?`;
 const LEND = '(?:施行細則|施行法|法|條例|細則|規則|辦法|通則|標準|要點|準則|規程|綱要|條文)', LENDS = new RegExp(LEND, 'g'), LENDED = new RegExp(LEND + '$');
 // 第 6、7 條; 第十二條之一; 第 12 至 14 條; §15; 條例14條 (the 第 left out)
 const CITE = new RegExp(`(?:(?:第\\s*|(?<=(?:法|條例|規則|辦法|細則))(?=[0-9]))(${LN}${LSUB}(?:\\s*[、,，及與或和至～~－-]\\s*(?:第\\s*)?${LN}${LSUB})*)\\s*條(?!例)(?:\\s*之\\s*(${LN})(?![部般切些行併定致律樣人項款目年月日]))?|§§?\\s*((?<=§§\\s*)[0-9]+(?:(?:-|之)[0-9]+)?(?:\\s*[、,，及與~～]\\s*[0-9]+(?:(?:-|之)[0-9]+)?(?![0-9年月日頁]))*|[0-9]+(?:(?:-|之)[0-9]+)?))`, 'g');   // §23; §§105、106
@@ -2007,10 +2136,10 @@ function sameWords(q, x) {   // is that what the article says now? null: hard to
 // 第 5 條 are followed back to the law they stand for; where that could be more than one law, nothing is shown rather than a guess.
 //   head: the law whose articles are being quoted, one a line     def: 訴願法（下稱本法）     cited, seen: the last law of each kind
 //   with an article, and without     only: the one law of its kind in this section, false when there are more
-const noLaws = def => ({ head: null, last: null, def: def || {}, cited: {}, seen: {}, only: {} });
+const noLaws = (def, own) => ({ own, head: null, last: null, def: def || {}, cited: {}, seen: {}, only: {} });
 const CONST = /憲法$/;   // 「違反憲法」 is everywhere: it is not what 本法 or 同法 stands for unless one of its articles was named
 function readLaws(t, was, n) {
-  const st = { head: was.head, last: was.last, def: { ...was.def }, cited: { ...was.cited }, seen: { ...was.seen }, only: { ...was.only } }, refs = [], ev = [], names = [], here = {};
+  const st = { own: was.own, head: was.head, last: was.last, def: { ...was.def }, cited: { ...was.cited }, seen: { ...was.seen }, only: { ...was.only } }, refs = [], ev = [], names = [], here = {};
   let named = null, prev = null;
   const meet = (l, k) => { if (!(k in st.only)) st.only[k] = l; else if (st.only[k] !== l) st.only[k] = false; if (!(k in here)) here[k] = l; else if (here[k] !== l) here[k] = false; };
   const cite = (l, name, old) => {
@@ -2035,6 +2164,9 @@ function readLaws(t, was, n) {
     const pre = t.slice(0, s).replace(/(?:[\s\u2028>「『」』》〉：:*【】]|（[^（）]{0,60}）|【[^【】]{0,40}】|(?<=法)本文)*$/, ''), mid = t.slice(pre.length, s), line = LINE.test(t.slice(0, s));
     PART.lastIndex = s + m[0].length; const part = (PART.exec(t) || [''])[0], end = s + m[0].length + part.length, joined = !!prev && !line && s - prev.end < 60 && NEXT.test(t.slice(prev.end, s));
     const near = named && !/[。；\n\u2028]/.test(t.slice(named.e, s)) ? named : null;   // a law named in this very sentence
+    const nos = [], body = m[1] || m[3];
+    for (const g of body.matchAll(new RegExp(`(${LN})(?:\\s*條?\\s*[之-]\\s*(${LN}))?`, 'g'))) nos.push(numOf(g[1]) + (g[2] ? '-' + numOf(g[2]) : ''));
+    if (m[2] && nos.length) nos[nos.length - 1] += '-' + numOf(m[2]);
     let r = null, how, from = s;
     if (joined) { r = prev.r; how = '接'; }
     else {
@@ -2049,8 +2181,11 @@ function readLaws(t, was, n) {
         const k = says[2]; how = says[1]; let v = null;
         const back = (w, far) => w && (w.n === n || (n - w.n <= far && (st.only[k] === w.l || (n - w.n <= 2 && w.one)))) ? w : null;
         if (how === '本') {   // the law that this text is part of
+          const o = st.own, up = o && o.n.match(/^(.+?)施行(?:細則|法)$/);
+          if (o) v = [o, up && S.laws.by.get(up[1])].filter(l => l && kindOfLaw(l.n) === k).map(l => ({ l, n }))[0] || null;
           const h = st.head && st.head.n === n ? st.head : st.last && st.last.n === n && st.last.up !== undefined ? st.last : null;
-          if (h) v = h.up !== undefined && k !== kindOfLaw(h.l ? h.l.n : '') ? { ...h, l: h.up } : h.l && kindOfLaw(h.l.n) === k ? h : null;
+          if (o !== undefined) ;
+          else if (h) v = h.up !== undefined && k !== kindOfLaw(h.l ? h.l.n : '') ? { ...h, l: h.up } : h.l && kindOfLaw(h.l.n) === k ? h : null;
           else if (st.only[k] && st.seen[k]) v = { ...st.seen[k], l: st.only[k] };
         } else if (near && (near.k === k || k === '法')) v = { l: near.l, n };
         else {
@@ -2062,6 +2197,11 @@ function readLaws(t, was, n) {
         r = l ? cite(l, l.n, (v.old && !/新|現行|修正後/.test(how)) || /舊|修正前|行為時/.test(how) || aged(l)) : { l: null };
       }
       else if (NOTLAW.test(pre) || (LENDED.test(pre) && !/(?:依|合|違|不|方|無|立|司|用|作|守|執)法$/.test(pre))) { how = '他'; r = cite(null, (pre.match(LENDED) || ['法'])[0]); if (/[\n\u2028]/.test(mid)) st.head = r; }
+      else if (st.own !== undefined) {   // in a statute it is of the law itself, unless the clause goes on with the articles of another
+        how = '己'; const v = st.last && st.last.n === n && st.last.l && st.last.l !== st.own ? st.last : null, gap = v && prev ? t.slice(prev.end, s) : '\n', has = l => !!l && artAt(l, nos[0]) != null;
+        const on = v && !/[。；\n\u2028]/.test(gap) && !/，(?!(?:以?及|或|與|並|暨)?$)/.test(gap);
+        r = on ? v : has(st.own) ? cite(st.own, st.own.n, false) : st.own && near && has(near.l) ? cite(near.l, near.l.n, false) : st.own && v && has(v.l) && !/[\n\u2028]/.test(t.slice(v.at, s)) ? v : { l: null };
+      }
       else if (line) {
         how = '行'; r = st.head && n - st.head.n <= 8 ? st.head : st.last && n - st.last.n === 1 && st.last.one ? st.last : { l: null };
         if (r.l) { const up = r.up; r = cite(r.l, r.l.n, r.old); if (up !== undefined) r.up = up; st.head = r; }
@@ -2073,9 +2213,6 @@ function readLaws(t, was, n) {
       }
     }
     if (st.last) st.last.at = s;
-    const nos = [], body = m[1] || m[3];
-    for (const g of body.matchAll(new RegExp(`(${LN})(?:\\s*條?\\s*[之-]\\s*(${LN}))?`, 'g'))) nos.push(numOf(g[1]) + (g[2] ? '-' + numOf(g[2]) : ''));
-    if (m[2] && nos.length) nos[nos.length - 1] += '-' + numOf(m[2]);
     if (st.head === r && r.e == null) r.e = end;
     const say = r.l && nos.length === 1 && !joined ? quoteOf(t.slice(end, end + 400), LINE.test(t.slice(0, from))) : '';
     refs.push({ s, e: end, r, how, say, nos, items: nos.length === 1 ? itemsOf(part) : [], span: /[至～~]/.test(body), to: joined && /[至～~]\s*$/.test(t.slice(prev.end, s)), g: joined ? refs[refs.length - 1].g : refs.length });
@@ -2096,17 +2233,50 @@ function rulingsIn(t) {
   find('釋字', SHI, (m, n) => '' + n); find('憲判字', XIAN, (m, n) => numOf(m[1]) + '-' + n); return out;
 }
 const lawText = p => fullText(p) + (p.q ? '\n' + p.q.exp.map(e => e.t).join('\n') : '');   // a question: with its explanation, below which its laws are shown
-// a post's articles: [{ l: law, k: which of its articles, items: [項], old, say: what it quotes }]. Read a chapter at a time, kept until the laws change.
-function lawsOf(b, i) {
-  if (b.sample || !S.laws || !S.laws.by.size) return [];
-  const kept = b._law ||= []; if (kept[i]) return kept[i];
-  const top = b.toc.filter(e => e.d === 0).map(e => e.p), a = Math.max(0, ...top.filter(p => p <= i)), z = Math.min(b.posts.length, ...top.filter(p => p > i)), heads = new Set(b.toc.filter(e => e.d <= 2).map(e => e.p));
+// The law (or collection of rulings) that post i is part of, in a book of statutes, where nearly every title is an article:
+// { s, e: its posts, l: the law, null if it is none we know, def: what it calls others }. In any other book: null.
+function lawAround(b, i) {
+  const T = b.toc, kept = b._in ||= new Map(); let k = T.length - 1, near = null; while (k >= 0 && T[k].p > i) k--;
+  for (let d = 99; k >= 0 && d; k--) {
+    const top = T[k]; if (top.d >= d) continue; d = top.d;
+    if (ARTICLE.test(top.t) || /^第.{1,4}[編章節款目]/.test(top.t)) continue;
+    if (!kept.has(top)) {
+      const s = top.p, e = (T.slice(k + 1).find(x => x.d <= top.d) || { p: b.posts.length }).p, below = T.filter(x => x.p >= s && x.p < e && x.d > top.d), arts = below.filter(x => ARTICLE.test(x.t)).length;
+      const name = top.t.replace(/^\d+\s*/, ''), on = name.match(/辦理(.+?)(?:事件|案件)應行注意事項$/);   // 辦理強制執行事件應行注意事項 speaks of 強制執行法
+      const at = arts && arts * 2 >= below.length ? { s, e, l: S.laws.by.get(on ? on[1] + '法' : name) || S.laws.by.get(name.split(/[\s　]/)[0]) || null, def: {} } : null; kept.set(top, at);
+      // 「…法（以下簡稱本法）」 stands in the first article and holds for all of them
+      if (at) for (let n = s; n < Math.min(e, s + 4); n++) Object.assign(at.def, readLaws(b.posts[n].x, noLaws(null, at.l), n).at.def);
+    }
+    const at = kept.get(top); if (at && at.l) return at;
+    near ||= at;   // 壹、總則 is only a part of what stands above it
+  }
+  return near;
+}
+// Reads the chapter that post i is in: each(n, what it cites, its text). In a book of statutes it is the article: its title
+// is no reference, nor is the history of a law read, and a bare 第…條 is of the law itself (none, if we do not know that law).
+function readPosts(b, i, each) {
+  const law = lawAround(b, i);
+  if (law) {
+    let a = i, z = i + 1; while (a > law.s && !b.posts[a].h) a--; while (z < law.e && !b.posts[z].h) z++;
+    const T = (b.posts[a].h || '').split('\n').filter(t => ARTICLE.test(t));
+    let st = noLaws(law.def, T.some(t => /號/.test(t)) ? undefined : law.l);
+    for (let n = a; n < z; n++) { const t = T.length ? b.posts[n].x : '', r = readLaws(t, st, n); st = r.at; each(n, r.refs, t); }
+    return;
+  }
+  const top = b.toc.filter(e => e.d === 0).map(e => e.p), heads = new Set(b.toc.filter(e => e.d <= 2).map(e => e.p));
+  const a = Math.max(0, ...top.filter(p => p <= i)), z = Math.min(b.posts.length, ...top.filter(p => p > i));
   let st = noLaws();
   for (let n = a; n < z; n++) {
     if (n > a && heads.has(n)) st = noLaws(st.def);
     const q = b.posts[n].q, t = lawText(b.posts[n]), r = readLaws(t, q ? noLaws() : st, n); if (!q) st = r.at;
-    kept[n] = lawList([...r.refs, ...rulingsIn(t)].sort((x, y) => x.s - y.s));
+    each(n, r.refs, t);
   }
+}
+// a post's articles: [{ l: law, k: which of its articles, items: [項], old, say: what it quotes }], kept until the laws change
+function lawsOf(b, i) {
+  if (b.sample || !S.laws || !S.laws.by.size) return [];
+  const kept = b._law ||= [];
+  if (!kept[i]) readPosts(b, i, (n, refs, t) => { kept[n] = lawList([...refs, ...rulingsIn(t)].sort((x, y) => x.s - y.s)); });
   return kept[i];
 }
 function lawList(refs) {
@@ -2205,7 +2375,7 @@ async function importFiles(files) {
       status('儲存中…');
       const r = same ? await replaceBook(same, book) : await addBook(book);
       okAny = true; if (!same) added = book;
-      row.classList.add('ok'); status(`${same ? '已換成新版' : '完成'} · ${fmt(book.posts.length)} 條${book.collection ? ` · ${book.units.length} 冊` : ''}${r && r.moved ? ` · 保留 ${fmt(r.moved)} 筆紀錄` : ''}${r && r.lost ? ` · ${fmt(r.lost)} 筆找不到原文，放在「收藏」` : ''}${DB.db ? '' : '（這個瀏覽器不能存檔，關掉就會消失）'}`);
+      row.classList.add('ok'); status(`${same ? '已換成新版' : '完成'} · ${fmt(book.posts.length)} 則${book.collection ? ` · ${book.units.length} 冊` : ''}${r && r.moved ? ` · 保留 ${fmt(r.moved)} 筆紀錄` : ''}${r && r.lost ? ` · ${fmt(r.lost)} 筆找不到原文，放在「收藏」` : ''}${DB.db ? '' : '（這個瀏覽器不能存檔，關掉就會消失）'}`);
     } catch (e) {
       console.error(e); row.classList.add('err'); status(e.message || '解析失敗');
     }
@@ -2378,6 +2548,7 @@ document.addEventListener('click', async e => {
     case 'eskip': if (S.eToday) S.eSkip.add(keyOf(S.eToday.b, S.eToday.i)); S.eToday = null; render(false); break;
     case 'wrongs': S.tab = 'saved'; S.savedFilter = 'wrong'; render(); break;
     case 'sf': S.savedFilter = t.dataset.f; render(false); break;
+    case 'nt': t.classList.toggle('open'); break;
     case 'topic': closeSheet(true); openTopic(t.dataset.t); break;
     case 'topicback': if (S.topicTrail && S.topicTrail.length) { S.topic = S.topicTrail.pop(); S.topicF = 'all'; } else S.tab = S.topicBack || 'foryou'; render(); break;
     case 'tpf': S.topicF = t.dataset.f; render(false); break;
